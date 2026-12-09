@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -26,6 +27,7 @@ const cache = {
   systemResources:        { data: null, timestamp: 0, ttl: 8000   },
   weather:                { data: null, timestamp: 0, ttl: 600000 },
   qbittorrentStats:       { data: null, timestamp: 0, ttl: 10000  },
+  systemStatus:           { data: null, timestamp: 0, ttl: 30000  },
 };
 
 const getCacheData = (key) => {
@@ -248,62 +250,44 @@ app.get('/api/docker/containers', async (req, res) => {
 
 // Endpoint to get Tailscale devices with caching
 app.get('/api/tailscale/devices', async (req, res) => {
-  const mockDevices = [
-    { id: '1', name: 'sfak55-ideapad (Serveur)', os: 'Linux', ip: '100.70.128.90', status: 'online' },
-    { id: '2', name: 'iphone-14', os: 'iOS', ip: '100.70.186.72', status: 'online' },
-    { id: '3', name: 'mibox4', os: 'Android', ip: '100.106.14.79', status: 'offline' }
-  ];
-
   try {
-    // 1. Vérification du cache
     const cached = getCacheData('tailscaleDevices');
     if (cached) return res.json(cached);
 
-    // 2. Variables d'environnement pour l'API Cloud Tailscale
     const apiKey = process.env.TAILSCALE_API_KEY;
     const tailnet = process.env.TAILSCALE_TAILNET;
-
-    // 3. METHODE CLOUD (Fonctionne parfaitement dans Docker)
-    if (apiKey && tailnet) {
-      try {
-        const authHeader = 'Basic ' + Buffer.from(apiKey + ':').toString('base64');
-        const response = await fetch(`https://api.tailscale.com/api/v2/tailnet/${tailnet}/devices`, {
-          headers: { 'Authorization': authHeader }
-        });
-
-        if (response.ok) {
-          const data = await response.json();
-          const realDevices = data.devices.map(peer => {
-            const lastSeen = new Date(peer.lastSeen);
-            const isOnline = (Date.now() - lastSeen.getTime()) < (10 * 60 * 1000);
-            return {
-              id: peer.id,
-              name: peer.hostname,
-              ip: peer.addresses?.[0] || 'N/A',
-              os: peer.os || 'Unknown',
-              status: isOnline ? 'online' : 'offline',
-            };
-          });
-          setCacheData('tailscaleDevices', realDevices);
-          return res.json(realDevices);
-        } else {
-          // Si l'API Tailscale refuse la connexion, on affiche POURQUOI
-          const errorText = await response.text();
-          console.error(`❌ Erreur Tailscale HTTP ${response.status}:`, errorText);
-        }
-      } catch (apiError) {
-        console.warn('⚠️ Échec de l\'API Cloud Tailscale:', apiError.message);
-      }
+    if (!apiKey || !tailnet) {
+      return res.status(400).json({ error: 'Tailscale not configured' });
     }
 
-    // 4. METHODE FALLBACK (Si l'API Cloud n'est pas configurée)
-    console.warn('Utilisation des fausses données Tailscale (Mocks)');
-    setCacheData('tailscaleDevices', mockDevices);
-    res.json(mockDevices);
+    const authHeader = 'Basic ' + Buffer.from(apiKey + ':').toString('base64');
+    const response = await fetch(`https://api.tailscale.com/api/v2/tailnet/${tailnet}/devices`, {
+      headers: { 'Authorization': authHeader },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error(`❌ Erreur Tailscale HTTP ${response.status}:`, errorText);
+      return res.status(502).json({ error: `Tailscale API error ${response.status}` });
+    }
 
+    const data = await response.json();
+    const devices = data.devices.map(peer => {
+      const lastSeen = new Date(peer.lastSeen);
+      const isOnline = (Date.now() - lastSeen.getTime()) < (10 * 60 * 1000);
+      return {
+        id: peer.id,
+        name: peer.hostname,
+        ip: peer.addresses?.[0] || 'N/A',
+        os: peer.os || 'Unknown',
+        status: isOnline ? 'online' : 'offline',
+      };
+    });
+    setCacheData('tailscaleDevices', devices);
+    res.json(devices);
   } catch (error) {
-    console.error('Erreur globale Tailscale:', error.message);
-    res.json(mockDevices);
+    console.error('Tailscale API error:', error.message);
+    res.status(502).json({ error: 'Tailscale unreachable' });
   }
 });
 
@@ -352,7 +336,7 @@ app.get('/api/jellyfin/movies', async (req, res) => {
         episodeCode,
         year: item.ProductionYear,
         poster: item.ImageTags?.Primary
-          ? `${jellyfinUrl}/Items/${imageItemId}/Images/Primary?api_key=${apiKey}`
+          ? `/api/jellyfin/image/${imageItemId}`
           : null,
         playCount: item.UserData?.PlayCount || 0,
         lastPlayed: item.UserData?.LastPlayedDate || null,
@@ -409,6 +393,41 @@ app.get('/api/jellyfin/movies', async (req, res) => {
   } catch (error) {
     console.error('Jellyfin API Error:', error.message);
     res.status(500).json({ error: error.message });
+  }
+});
+
+// Image proxy: streams a Jellyfin poster without exposing JELLYFIN_API_KEY to clients
+app.get('/api/jellyfin/image/:itemId', async (req, res) => {
+  const { itemId } = req.params;
+  const jellyfinUrl = process.env.JELLYFIN_URL?.replace(/\/$/, '');
+  const apiKey = process.env.JELLYFIN_API_KEY;
+  if (!jellyfinUrl || !apiKey) {
+    return res.status(400).json({ error: 'Jellyfin not configured' });
+  }
+  // Jellyfin item IDs are 32-char hex GUIDs (optionally dashed) — reject anything else
+  if (!/^[a-f0-9-]{32,36}$/i.test(itemId)) {
+    return res.status(400).json({ error: 'Invalid item id' });
+  }
+
+  try {
+    const response = await fetch(`${jellyfinUrl}/Items/${itemId}/Images/Primary?maxWidth=400`, {
+      headers: { Authorization: `MediaBrowser Token="${apiKey}"` },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) {
+      return res.status(response.status === 404 ? 404 : 502).end();
+    }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    res.set({
+      'Content-Type': response.headers.get('content-type') || 'image/jpeg',
+      'Cache-Control': 'public, max-age=86400',
+      // Frontend is served from another port (another origin) — allow it to embed the image
+      'Cross-Origin-Resource-Policy': 'cross-origin'
+    });
+    res.send(buffer);
+  } catch (error) {
+    console.error('Jellyfin image proxy error:', error.message);
+    res.status(502).end();
   }
 });
 
@@ -781,8 +800,12 @@ app.get('/api/network/orange-speed-test', async (req, res) => {
 });
 
 // ============= QBITTORRENT API =============
-// SID is auth state (not data), kept outside main cache
+// Session cookie is auth state (not data), kept outside main cache.
+// Stored as the full "name=value" pair: qBittorrent < 5 names it SID, 5.x names it QBT_SID_<port>.
 let qbtSid = null;
+// After a failed login, wait before retrying: qBittorrent bans IPs after repeated failures
+const QBT_LOGIN_BACKOFF_MS = 5 * 60 * 1000;
+let qbtLoginBlockedUntil = 0;
 
 const formatSpeed = (bps) => {
   if (!bps || bps === 0) return '0 KB/s';
@@ -795,6 +818,7 @@ const qbtLogin = async () => {
   const username = process.env.QBITTORRENT_USERNAME;
   const password = process.env.QBITTORRENT_PASSWORD;
   if (!url || !username || !password) return null;
+  if (Date.now() < qbtLoginBlockedUntil) return null;
 
   const res = await fetch(`${url}/api/v2/auth/login`, {
     method: 'POST',
@@ -802,8 +826,13 @@ const qbtLogin = async () => {
     body: `username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`
   });
   const setCookie = res.headers.get('set-cookie') || '';
-  const match = setCookie.match(/SID=([^;]+)/);
-  return match ? match[1] : null;
+  const match = setCookie.match(/(?:^|[\s,])((?:QBT_)?SID(?:_\d+)?=[^;]+)/);
+  if (!match) {
+    qbtLoginBlockedUntil = Date.now() + QBT_LOGIN_BACKOFF_MS;
+    console.warn(`⚠️  qBittorrent login failed (HTTP ${res.status}) — retrying in ${QBT_LOGIN_BACKOFF_MS / 60000} min`);
+    return null;
+  }
+  return match[1];
 };
 
 const qbtFetch = async (path) => {
@@ -811,13 +840,13 @@ const qbtFetch = async (path) => {
   if (!qbtSid) qbtSid = await qbtLogin();
   if (!qbtSid) return null;
 
-  let res = await fetch(`${url}${path}`, { headers: { Cookie: `SID=${qbtSid}` } });
+  let res = await fetch(`${url}${path}`, { headers: { Cookie: qbtSid } });
 
-  // SID expired — re-login once
-  if (res.status === 403) {
+  // Session expired — re-login once (qBittorrent answers 403, or 401 in recent versions)
+  if (res.status === 401 || res.status === 403) {
     qbtSid = await qbtLogin();
     if (!qbtSid) return null;
-    res = await fetch(`${url}${path}`, { headers: { Cookie: `SID=${qbtSid}` } });
+    res = await fetch(`${url}${path}`, { headers: { Cookie: qbtSid } });
   }
 
   return res.ok ? res.json() : null;
@@ -1047,7 +1076,7 @@ app.get('/api/gmail/inboxes', async (req, res) => {
     const accounts = parseGmailAccounts();
 
     if (accounts.length === 0) {
-      return res.json([{ email: 'your-email@gmail.com', label: 'Inbox', count: 0, configured: false }]);
+      return res.status(400).json({ error: 'Gmail not configured' });
     }
 
     const results = await Promise.all(accounts.map(async ({ email, label, refreshToken }) => {
@@ -1074,6 +1103,9 @@ app.get('/api/gmail/inboxes', async (req, res) => {
 // ============= SYSTEM STATUS =============
 // Checks active state of Docker, Tailscale and Real-Debrid
 app.get('/api/system/status', async (req, res) => {
+  const cached = getCacheData('systemStatus');
+  if (cached) return res.json(cached);
+
   const results = {};
 
   // Docker — can we reach the socket and list containers?
@@ -1122,6 +1154,7 @@ app.get('/api/system/status', async (req, res) => {
     results.realDebrid = { active: false, configured: false };
   }
 
+  setCacheData('systemStatus', results);
   res.json(results);
 });
 

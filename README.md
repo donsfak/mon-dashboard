@@ -113,14 +113,16 @@ DISK_PATHS=/host_root,/mnt/Data
 
 ```bash
 # 1. Set GMAIL_OAUTH_CLIENT_ID and GMAIL_OAUTH_CLIENT_SECRET in .env
-# 2. Run the token generator
+# 2. Run the token generator (loopback flow — no code to copy/paste)
 node scripts/gmail-auth.cjs
-# 3. Open the URL, authorize, paste the code
-# 4. Copy the printed refresh token into GMAIL_ACCOUNTS in .env
-# 5. docker compose up -d --force-recreate
+# 3. Open the printed URL on this machine and authorize
+#    → the refresh token is written into GMAIL_ACCOUNTS in .env automatically
+# 4. docker compose up -d --force-recreate
 ```
 
 > The Google Cloud OAuth app must be in **Testing** mode with your email added as a test user.
+> Use a **Desktop app** OAuth client (loopback redirects work on any port). With a *Web application*
+> client, add `http://127.0.0.1:53682` to its Authorized redirect URIs.
 
 ---
 
@@ -129,15 +131,16 @@ node scripts/gmail-auth.cjs
 | Endpoint | Description | Cache TTL |
 |---|---|---|
 | `GET /api/docker/containers` | Live container list via Docker socket | 10 s |
-| `GET /api/tailscale/devices` | VPN device list (Cloud API + fallback) | 30 s |
+| `GET /api/tailscale/devices` | VPN device list (Tailscale Cloud API) | 30 s |
 | `GET /api/jellyfin/movies` | Continue-watching items | 60 s |
+| `GET /api/jellyfin/image/:id` | Poster proxy (keeps the Jellyfin API key server-side) | 1 day (browser) |
 | `GET /api/jellyseer/requests` | Media requests with seasons + status | 60 s |
 | `GET /api/jellyseer/recently-added` | Recently added media with availability | 60 s |
 | `GET /api/services/updates` | Update check — Sonarr/Radarr/Prowlarr/Jellyfin | 5 min |
 | `GET /api/network/orange-ping` | Latency to Google DNS + Cloudflare DNS | 30 s |
 | `GET /api/network/orange-speed-test` | Official Ookla speedtest (on demand) | — |
 | `GET /api/system/resources` | CPU, RAM, disks, OS, uptime | 8 s |
-| `GET /api/system/status` | Docker · Tailscale · Real-Debrid live checks | 60 s |
+| `GET /api/system/status` | Docker · Tailscale · Real-Debrid live checks | 30 s |
 | `GET /api/gmail/inboxes` | Unread counts via Gmail OAuth | 2 min |
 | `GET /api/qbittorrent/stats` | Active torrents, DL/UL speed | 10 s |
 | `GET /api/weather` | Current weather — OpenWeatherMap | 10 min |
@@ -161,22 +164,28 @@ node scripts/gmail-auth.cjs
 ```
 mon-dashboard/
 ├── src/
-│   ├── App.tsx               # Root — layout, hook wiring, live system data
-│   ├── components/
-│   │   └── DashboardUI.tsx   # All widgets, hooks and display components
-│   └── data/
-│       └── mockData.ts       # Static seed data (service URLs, fallback values)
-├── api.js                    # Express backend — all API routes
-├── Dockerfile                # Multi-stage build (builder + slim runtime)
-├── docker-compose.yml        # Production deployment
-├── scripts/
-│   ├── gmail-auth.cjs        # Gmail OAuth token generator (reads from .env)
-│   ├── gmail-auth-device-flow.js
-│   └── install-service.sh
-└── .env.example              # Full configuration reference
+│   ├── App.tsx                  # Page layout only — bento grid + sections
+│   ├── types.ts                 # API response shapes (mirror of api.js)
+│   ├── config/services.ts       # Media stack: titles, links, container names
+│   ├── lib/
+│   │   ├── api.ts               # API_BASE + usePolling (pauses when tab hidden)
+│   │   ├── format.ts            # Time, tones, Docker status → French
+│   │   └── hooks.ts             # useNow, useActiveSection
+│   ├── data/
+│   │   ├── sources.ts           # Every endpoint polled exactly once
+│   │   ├── DashboardDataProvider.tsx / context.ts
+│   │   ├── derive.ts            # Live service health + "À surveiller" alerts
+│   │   └── useInternetSpeed.ts  # On-demand Ookla speedtest
+│   └── components/
+│       ├── layout/              # CommandBar, Section
+│       ├── ui/                  # Tile, Gauge, StatusDot, StateMessage, PosterCard
+│       └── widgets/             # One file per tile / section
+├── api.js                       # Express backend — all API routes
+├── Dockerfile                   # Multi-stage build (builder + slim runtime)
+├── docker-compose.yml           # Production deployment
+├── scripts/                     # Gmail OAuth helpers, service install
+└── .env.example                 # Full configuration reference
 ```
-
----
 
 ## Development
 
