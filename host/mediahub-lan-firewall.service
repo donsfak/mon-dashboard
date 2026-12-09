@@ -1,0 +1,17 @@
+[Unit]
+Description=MEDIAHUB — block LAN access to Docker-published admin ports
+Documentation=https://github.com/donsfak/mon-dashboard#lan-firewall
+# Docker (re)creates the DOCKER-USER chain when it starts: hook in right after,
+# and re-apply whenever Docker restarts.
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/default/mediahub-lan-firewall
+ExecStart=/usr/local/sbin/mediahub-lan-firewall apply
+ExecStop=/usr/local/sbin/mediahub-lan-firewall remove
+
+[Install]
+WantedBy=docker.service
