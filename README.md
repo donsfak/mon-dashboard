@@ -222,6 +222,19 @@ mon-dashboard/
 
 ---
 
+## Operations
+
+```bash
+docker compose ps                      # status (dashboard + docker-proxy)
+docker compose logs -f dashboard       # live logs — blocked IPs and failed logins are logged
+docker compose up -d --force-recreate  # apply .env changes
+docker compose up -d --build           # deploy a new version
+```
+
+Both containers use `restart: unless-stopped`, so they come back on their own after a reboot as long as the Docker service is enabled (`systemctl is-enabled docker`).
+
+---
+
 ## Development
 
 ```bash
