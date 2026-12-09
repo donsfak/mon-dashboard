@@ -11,10 +11,28 @@ services:
     restart: unless-stopped
     environment:
       CONTAINERS: 1
+      DISABLE_IPV6: 1          # the internal network is IPv4 only
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+
+    # Hardening: unprivileged user, no capabilities, immutable filesystem.
+    # The image's "haproxy" user (uid 99) joins the host docker group to reach the
+    # socket. DOCKER_GID must match: stat -c '%g' /var/run/docker.sock
+    user: "haproxy:${DOCKER_GID:-985}"
+    read_only: true
+    tmpfs:
+      - /tmp                                              # generated haproxy.cfg
+      - "/run:uid=99,gid=${DOCKER_GID:-985},mode=0750"    # pidfile
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 64M
+          pids: 50
     networks:
       - docker-proxy
 

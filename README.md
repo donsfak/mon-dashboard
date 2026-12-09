@@ -80,6 +80,7 @@ DASHBOARD_PASSWORD_HASH=          # written by scripts/set-password.cjs
 SESSION_SECRET=                   # written by scripts/set-password.cjs
 ALLOWED_NETWORKS=100.64.0.0/10,127.0.0.0/8,172.16.0.0/12
 BIND_ADDRESS=0.0.0.0
+DOCKER_GID=985                    # stat -c '%g' /var/run/docker.sock
 
 # ── Jellyfin ───────────────────────────────────────────────
 JELLYFIN_URL=http://your-ip:8096
@@ -180,7 +181,7 @@ Convention: `400` = service not configured, `401` = not signed in, `502`/`500` =
 |---|---|
 | **Authentication** | Single password (scrypt hash only), signed `HttpOnly` + `SameSite=Strict` session cookie (7 days). Login is limited to 5 failed attempts / 15 min per IP. |
 | **Network filter** | Docker publishes ports *past* ufw, so the app checks the client IP itself: Tailscale, loopback and Docker bridges only by default (`ALLOWED_NETWORKS`). LAN clients get `403`. IPv4 only. Add e.g. `192.168.1.0/24` to allow your LAN. |
-| **Docker access** | No Docker socket in the dashboard: it talks to a [read-only socket proxy](https://github.com/Tecnativa/docker-socket-proxy) on an internal network that only allows listing containers. |
+| **Docker access** | No Docker socket in the dashboard: it talks to a [read-only socket proxy](https://github.com/Tecnativa/docker-socket-proxy) on an internal network that only allows listing containers. The proxy itself runs unprivileged (no root, no capabilities, read-only filesystem, 64 MB / 50 PIDs); set `DOCKER_GID` if the socket's group isn't 985. |
 | **Host access** | Only `/etc/os-release` and an empty probe directory are mounted — no host filesystem. |
 | **Container** | Read-only root filesystem, non-root user, all capabilities dropped except `NET_RAW`, `no-new-privileges`, CPU / memory / PID limits. |
 | **HTTP** | Helmet headers with a strict Content-Security-Policy, same-origin API (no CORS), cross-origin writes refused, generic error messages, 30 s timeout, 10 kB body limit, 200 req/min per IP. |
