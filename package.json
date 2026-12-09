@@ -5,19 +5,18 @@
   "type": "module",
   "scripts": {
     "api": "node --loader ts-node/esm api.js",
-    "dev": "concurrently \"vite\" \"API_PORT=3002 node api.js\"",
+    "dev": "concurrently \"vite\" \"API_PORT=3001 node api.js\"",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview"
   },
   "dependencies": {
     "clsx": "^2.1.1",
-    "cors": "^2.8.6",
     "dockerode": "^5.0.0",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
-    "framer-motion": "^12.39.0",
     "express-rate-limit": "^7.5.1",
+    "framer-motion": "^12.39.0",
     "google-auth-library": "^10.6.2",
     "googleapis": "^173.0.0",
     "helmet": "^8.1.0",
