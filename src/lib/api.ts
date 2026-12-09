@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-const fallbackApiBase = `http://${window.location.hostname}:3001/api`;
-const envApiBase = import.meta.env.VITE_API_BASE_URL;
-export const API_BASE = envApiBase && (!envApiBase.includes('localhost') || window.location.hostname === 'localhost')
-  ? envApiBase
-  : fallbackApiBase;
+// The API is served from the same origin as the page (Vite proxies /api in dev)
+export const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
+
+// Fired when any request comes back 401 — the auth gate then shows the login screen
+export const UNAUTHORIZED_EVENT = 'mediahub:unauthorized';
 
 // Backend convention: 400 = service not configured in .env, anything else = unreachable
 export type FetchState = 'loading' | 'ok' | 'unconfigured' | 'error';
@@ -40,6 +40,10 @@ export function usePolling<T>(path: string, intervalMs: number, { delay = 0, tra
     try {
       const res = await fetch(`${API_BASE}${path}`);
       if (!mounted.current) return;
+      if (res.status === 401) {
+        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+        return;
+      }
       if (!res.ok) {
         setState(stateFromStatus(res.status));
         return;

@@ -91,7 +91,7 @@ export function NetworkTile({ className = '' }: { className?: string }) {
             {running ? <><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Test en cours… (~30 s)</> : 'Lancer un speedtest'}
           </button>
           <p className="mt-2 truncate text-center text-[10px] text-slate-600">
-            {failed ? <span className="text-rose-300">Le test a échoué</span>
+            {failed ? <span className="text-rose-300">{failed}</span>
               : testedAt ? `${timeAgo(testedAt)}${speed?.server ? ` · ${speed.server}` : ''}`
               : 'Aucun test récent'}
           </p>
