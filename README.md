@@ -1,6 +1,6 @@
 # MEDIAHUB Dashboard
 
-Personal media-center and home-server monitoring dashboard.  
+Personal media-center and home-server monitoring dashboard, protected by a password and reachable over Tailscale only.
 Built with **React 19 + TypeScript + Vite** on the frontend and **Express 5** on the backend, deployed via Docker Compose.
 
 **Live at** → `http://100.70.128.90:3000` (Tailscale VPN)
@@ -9,27 +9,37 @@ Built with **React 19 + TypeScript + Vite** on the frontend and **Express 5** on
 
 ## Features
 
-### Sidebar
-| Widget | Data source |
-|---|---|
-| Clock | Browser `Date` — updates every second |
-| Calendar | Browser `Date` — highlights today |
-| Weather | OpenWeatherMap API — city, temperature, feels-like, humidity, wind, condition icon |
-| Internet speed | Official Ookla Speedtest CLI (`speedtest --format=json`) — persisted in `localStorage` |
-| Orange CI | Network latency to Google DNS + Cloudflare DNS — refreshes every 30 s |
-| Gmail | Gmail API via OAuth 2.0 — unread count, refreshes every 2 min |
-| Jellyfin | "Continue watching" with playback progress — refreshes every 60 s |
+Everything shown is live data — when a service is unreachable or not configured, its tile says so instead of showing placeholders.
 
-### Main content
-| Section | Data source |
+### Aperçu (bento overview)
+| Tile | Data source |
 |---|---|
-| System resources | Live CPU (200 ms sample), RAM, dual-disk usage via `/proc` + `df` |
-| Multimedia center | Jellyseerr · Radarr · Sonarr · Prowlarr · RDT Client · Jellyfin · qBittorrent — **real update checks** per service |
-| Seerr | Recently added (with availability indicator) + recent requests (with seasons, requester avatar, French status) |
-| Infrastructure status | Docker (running/total) · Tailscale VPN · Real-Debrid — **all live**, checked every 60 s |
-| System info | Live host OS (from `/host_root/etc/os-release`) + uptime (from `/proc/uptime`) |
-| Docker containers | 2-column grid, live from Docker socket |
-| Tailscale network | Device list from Tailscale Cloud API |
+| Hero | Greeting, clock, date, live status of every media service, running containers, online VPN devices, unread mails |
+| À surveiller | Aggregated incidents: unreachable services, stopped containers, disks ≥ 90 %, expired Gmail token, pending updates |
+| Weather | OpenWeatherMap — temperature, feels-like, humidity, wind |
+| Resources | CPU (200 ms sample), RAM, disk usage, host OS, uptime |
+| Connexion | Latency to Google DNS + Cloudflare DNS, on-demand Ookla speedtest |
+| Mailboxes | Gmail API (OAuth 2.0) — unread count per account |
+| Calendar | Current month, weeks starting on Monday |
+
+### Médias
+| Rail | Data source |
+|---|---|
+| Continue watching | Jellyfin resume list with playback progress (posters proxied by the backend) |
+| Recently added | Jellyseerr media with availability badge |
+| Recent requests | Jellyseerr requests with requester, seasons and status |
+
+### Services
+Jellyfin · Jellyseerr · Radarr · Sonarr · Prowlarr · RDT Client · qBittorrent — health derived from the live Docker state, real update checks (Arr stack + Jellyfin), live qBittorrent transfer stats.
+
+### Infrastructure
+| Tile | Data source |
+|---|---|
+| Docker containers | Filterable list (all / running / stopped), problems first, statuses in French |
+| Platform | Docker · Tailscale · Real-Debrid live checks, OS, uptime, VPN IP |
+| Tailscale network | Devices from the Tailscale Cloud API, online first |
+
+The layout is responsive (12 / 6 / 1 columns), keyboard-navigable, and honours *reduced motion*. Polling pauses while the tab is hidden.
 
 ---
 
@@ -38,9 +48,9 @@ Built with **React 19 + TypeScript + Vite** on the frontend and **Express 5** on
 | Layer | Tech |
 |---|---|
 | Frontend | React 19, TypeScript, Vite 8, Tailwind CSS, Framer Motion, Lucide React |
-| Backend | Express 5, Node.js 20 |
-| Security | Helmet, express-rate-limit, non-root container, `no-new-privileges`, dropped capabilities |
-| Container | Docker + Docker Compose (multi-stage build) |
+| Backend | Express 5, Node.js 20 — serves the API **and** the built frontend on a single port |
+| Security | Password auth (scrypt + signed cookie), IP allowlist, Helmet + CSP, rate limiting, read-only Docker socket proxy |
+| Container | Docker + Docker Compose (multi-stage build, read-only root filesystem) |
 
 ---
 
@@ -51,10 +61,12 @@ git clone https://github.com/donsfak/mon-dashboard.git
 cd mon-dashboard
 cp .env.example .env
 # Edit .env with your keys (see Configuration below)
+
+node scripts/set-password.cjs     # required — the API stays locked without a password
 docker compose up -d --build
 ```
 
-Dashboard + API → `http://localhost:3000` (set a password first — see **Security**)
+Open `http://<tailscale-ip>:3000` (or `http://localhost:3000` on the server) and sign in.
 
 ---
 
@@ -63,6 +75,12 @@ Dashboard + API → `http://localhost:3000` (set a password first — see **Secu
 All settings live in `.env`. See `.env.example` for the full reference.
 
 ```env
+# ── Access control (required) ──────────────────────────────
+DASHBOARD_PASSWORD_HASH=          # written by scripts/set-password.cjs
+SESSION_SECRET=                   # written by scripts/set-password.cjs
+ALLOWED_NETWORKS=100.64.0.0/10,127.0.0.0/8,172.16.0.0/12
+BIND_ADDRESS=0.0.0.0
+
 # ── Jellyfin ───────────────────────────────────────────────
 JELLYFIN_URL=http://your-ip:8096
 JELLYFIN_API_KEY=
@@ -94,8 +112,8 @@ OPENWEATHER_API_KEY=
 WEATHER_CITY=Abobo,CI
 
 # ── Gmail OAuth ────────────────────────────────────────────
-# Format: email:label:refresh_token
-GMAIL_ACCOUNTS=you@gmail.com:Inbox:your-refresh-token
+# Format: email:label:refresh_token — written by scripts/gmail-auth.cjs
+GMAIL_ACCOUNTS=
 GMAIL_OAUTH_CLIENT_ID=
 GMAIL_OAUTH_CLIENT_SECRET=
 
@@ -106,30 +124,36 @@ REAL_DEBRID_API_KEY=
 DISK_PATHS=/host_root,/mnt/Data
 ```
 
+A service whose variables are empty simply shows as *non configuré* on the dashboard.
+
 ---
 
-## Gmail OAuth setup
+## Helper scripts
 
-```bash
-# 1. Set GMAIL_OAUTH_CLIENT_ID and GMAIL_OAUTH_CLIENT_SECRET in .env
-# 2. Run the token generator (loopback flow — no code to copy/paste)
-node scripts/gmail-auth.cjs
-# 3. Open the printed URL on this machine and authorize
-#    → the refresh token is written into GMAIL_ACCOUNTS in .env automatically
-# 4. docker compose up -d --force-recreate
-```
+| Script | Purpose |
+|---|---|
+| `node scripts/set-password.cjs` | Set or change the dashboard password (hidden prompt, scrypt hash only). Rotates `SESSION_SECRET`, which signs out every session. |
+| `node scripts/gmail-auth.cjs` | Get a Gmail refresh token via a local loopback redirect and write it into `GMAIL_ACCOUNTS`. |
 
-> The Google Cloud OAuth app must be in **Testing** mode with your email added as a test user.
-> Use a **Desktop app** OAuth client (loopback redirects work on any port). With a *Web application*
-> client, add `http://127.0.0.1:53682` to its Authorized redirect URIs.
+Apply changes to `.env` with `docker compose up -d --force-recreate`.
+
+### Gmail OAuth notes
+- The Google Cloud OAuth app must be in **Testing** mode with your email added as a test user.
+- Use a **Desktop app** OAuth client (loopback redirects work on any port). With a *Web application* client, add `http://127.0.0.1:53682` to its Authorized redirect URIs.
+- Open the printed URL on the server itself — the redirect goes to `127.0.0.1`.
 
 ---
 
 ## API endpoints
 
+All routes except `/api/health` and `/api/auth/*` require a valid session cookie.
+
 | Endpoint | Description | Cache TTL |
 |---|---|---|
-| `GET /api/docker/containers` | Live container list via Docker socket | 10 s |
+| `POST /api/auth/login` | Sign in (`{ "password": "…" }`) — 5 failures / 15 min per IP | — |
+| `POST /api/auth/logout` | Sign out | — |
+| `GET /api/auth/session` | Session status | — |
+| `GET /api/docker/containers` | Container list via the read-only Docker proxy | 10 s |
 | `GET /api/tailscale/devices` | VPN device list (Tailscale Cloud API) | 30 s |
 | `GET /api/jellyfin/movies` | Continue-watching items | 60 s |
 | `GET /api/jellyfin/image/:id` | Poster proxy (keeps the Jellyfin API key server-side) | 1 day (browser) |
@@ -143,7 +167,9 @@ node scripts/gmail-auth.cjs
 | `GET /api/gmail/inboxes` | Unread counts via Gmail OAuth | 2 min |
 | `GET /api/qbittorrent/stats` | Active torrents, DL/UL speed | 10 s |
 | `GET /api/weather` | Current weather — OpenWeatherMap | 10 min |
-| `GET /api/health` | Health check | — |
+| `GET /api/health` | Health check (public) | — |
+
+Convention: `400` = service not configured, `401` = not signed in, `502`/`500` = upstream unreachable.
 
 ---
 
@@ -151,15 +177,15 @@ node scripts/gmail-auth.cjs
 
 | Layer | Protection |
 |---|---|
-| **Authentication** | Single password (scrypt hash only), signed `HttpOnly` + `SameSite=Strict` session cookie (7 days). Set it with `node scripts/set-password.cjs` — this also revokes all sessions. Login is limited to 5 failed attempts / 15 min per IP. |
-| **Network filter** | Docker publishes ports *past* ufw, so the app checks the client IP itself: Tailscale, loopback and Docker bridges only by default (`ALLOWED_NETWORKS`). LAN clients get `403`. IPv4 only. |
-| **Docker access** | No Docker socket in the dashboard: it talks to a [read-only socket proxy](https://github.com/Tecnativa/docker-socket-proxy) that only allows listing containers. |
+| **Authentication** | Single password (scrypt hash only), signed `HttpOnly` + `SameSite=Strict` session cookie (7 days). Login is limited to 5 failed attempts / 15 min per IP. |
+| **Network filter** | Docker publishes ports *past* ufw, so the app checks the client IP itself: Tailscale, loopback and Docker bridges only by default (`ALLOWED_NETWORKS`). LAN clients get `403`. IPv4 only. Add e.g. `192.168.1.0/24` to allow your LAN. |
+| **Docker access** | No Docker socket in the dashboard: it talks to a [read-only socket proxy](https://github.com/Tecnativa/docker-socket-proxy) on an internal network that only allows listing containers. |
 | **Host access** | Only `/etc/os-release` and an empty probe directory are mounted — no host filesystem. |
 | **Container** | Read-only root filesystem, non-root user, all capabilities dropped except `NET_RAW`, `no-new-privileges`, CPU / memory / PID limits. |
 | **HTTP** | Helmet headers with a strict Content-Security-Policy, same-origin API (no CORS), cross-origin writes refused, generic error messages, 30 s timeout, 10 kB body limit, 200 req/min per IP. |
-| **Abuse** | Speedtest is `POST`, one at a time, at most every 2 min. |
+| **Abuse** | Speedtest is `POST`, one at a time, at most every 2 min. qBittorrent logins back off for 5 min after a failure (avoids IP bans). |
 | **Commands** | `execFile` only (no shell), validated hosts. |
-| **Secrets** | Jellyfin posters are proxied so the API key never reaches the browser; tokens are written to `.env` by the helper scripts, never printed. |
+| **Secrets** | Jellyfin posters are proxied so the API key never reaches the browser; tokens are written to `.env` by the helper scripts, never printed. `.env` is git-ignored. |
 
 ---
 
@@ -167,9 +193,13 @@ node scripts/gmail-auth.cjs
 
 ```
 mon-dashboard/
+├── api.js                       # Express app — API routes + serves the built frontend
+├── server/
+│   └── security.js              # IP allowlist, password check, session cookies
 ├── src/
 │   ├── App.tsx                  # Page layout only — bento grid + sections
 │   ├── types.ts                 # API response shapes (mirror of api.js)
+│   ├── auth/                    # AuthGate, LoginScreen, logout context
 │   ├── config/services.ts       # Media stack: titles, links, container names
 │   ├── lib/
 │   │   ├── api.ts               # API_BASE + usePolling (pauses when tab hidden)
@@ -184,12 +214,13 @@ mon-dashboard/
 │       ├── layout/              # CommandBar, Section
 │       ├── ui/                  # Tile, Gauge, StatusDot, StateMessage, PosterCard
 │       └── widgets/             # One file per tile / section
-├── api.js                       # Express backend — all API routes
+├── scripts/                     # set-password, Gmail OAuth, service install
 ├── Dockerfile                   # Multi-stage build (builder + slim runtime)
-├── docker-compose.yml           # Production deployment
-├── scripts/                     # Gmail OAuth helpers, service install
+├── docker-compose.yml           # Dashboard + read-only Docker socket proxy
 └── .env.example                 # Full configuration reference
 ```
+
+---
 
 ## Development
 
@@ -199,6 +230,8 @@ npm run dev        # Vite (:5173, proxies /api) + API server (:3001)
 npm run build      # TypeScript check + Vite production build
 npm run lint       # ESLint
 ```
+
+In development, set `DASHBOARD_PASSWORD_HASH` and `ALLOWED_NETWORKS` in `.env` as in production (the dev API reads `.env` directly).
 
 ---
 
