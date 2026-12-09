@@ -31,31 +31,18 @@ view_logs_live() {
     docker compose logs -f dashboard
 }
 
-# View API logs only
-view_api_logs() {
-    print_header "🔧 API Server Logs"
-    echo -e "${YELLOW}Showing last 50 lines. Press Ctrl+C to exit${NC}\n"
-    docker compose logs -f --tail=50 dashboard | grep -E 'api|port|listening|error' || docker compose logs -f --tail=50 dashboard
+# Security events: blocked source IPs, failed logins, refused cross-origin writes
+view_security_logs() {
+    print_header "🛡️  Security Events"
+    echo -e "${YELLOW}Blocked IPs (🚫) and failed logins (🔐). Press Ctrl+C to exit${NC}\n"
+    docker compose logs -f --tail=200 dashboard | grep --line-buffered -E '🚫|🔐|Cross-origin'
 }
 
-# View application logs
-view_app_logs() {
-    print_header "⚡ React Application Logs"
-    echo -e "${YELLOW}Showing logs from the last 10 minutes${NC}\n"
-    docker compose logs --tail=100 dashboard | tail -50
-}
-
-# View Docker system logs via journalctl
-view_systemd_logs() {
-    print_header "🐧 Systemd Service Logs"
-    echo -e "${YELLOW}Showing last 100 lines. Press Ctrl+C to exit${NC}\n"
-    
-    if systemctl is-active --quiet mediahub-dashboard; then
-        journalctl -u mediahub-dashboard -n 100 -f
-    else
-        echo -e "${RED}✗ Service not active or not installed${NC}"
-        echo "Install the service with: sudo bash scripts/install-service.sh"
-    fi
+# Read-only Docker socket proxy (denied requests show up as 403)
+view_proxy_logs() {
+    print_header "🐳 Docker Proxy Logs"
+    echo -e "${YELLOW}Press Ctrl+C to exit${NC}\n"
+    docker compose logs -f --tail=100 docker-proxy
 }
 
 # View Docker container logs file directly
@@ -122,8 +109,8 @@ export_logs() {
         echo "Docker Compose Version: $(docker compose version)"
         echo "System Info: $(uname -a)"
         echo ""
-        echo "=== Service Status ==="
-        systemctl status mediahub-dashboard 2>/dev/null || echo "Service not installed"
+        echo "=== Containers ==="
+        docker compose ps
     } > "$output_file"
     
     echo -e "${GREEN}✓ Logs exported successfully${NC}"
@@ -161,34 +148,32 @@ show_menu() {
     echo -e "${BLUE}MEDIAHUB Dashboard - Logging Menu${NC}"
     echo "======================================"
     echo "1) View live container logs"
-    echo "2) View API server logs"
-    echo "3) View React app logs"
-    echo "4) View systemd service logs"
-    echo "5) View Docker file logs"
-    echo "6) View logs with filter"
-    echo "7) Show log statistics"
-    echo "8) Export logs to file"
-    echo "9) Clean old logs"
+    echo "2) View security events"
+    echo "3) View Docker proxy logs"
+    echo "4) View Docker file logs"
+    echo "5) View logs with filter"
+    echo "6) Show log statistics"
+    echo "7) Export logs to file"
+    echo "8) Clean old logs"
     echo "0) Exit"
     echo "======================================"
     read -p "Select option: " choice
     
     case $choice in
         1) view_logs_live ;;
-        2) view_api_logs ;;
-        3) view_app_logs ;;
-        4) view_systemd_logs ;;
-        5) view_docker_file_logs ;;
-        6) 
+        2) view_security_logs ;;
+        3) view_proxy_logs ;;
+        4) view_docker_file_logs ;;
+        5)
             read -p "Enter filter pattern (default: error|warning): " pattern
             view_logs_filtered "${pattern:-error|warning}"
             ;;
-        7) view_logs_stats ;;
-        8)
+        6) view_logs_stats ;;
+        7)
             read -p "Enter output file path (default: logs/export-DATE.log): " file
             export_logs "${file:-}"
             ;;
-        9)
+        8)
             read -p "Keep logs from last N days (default: 7): " days
             clean_logs "${days:-7}"
             ;;
@@ -216,9 +201,8 @@ main() {
     else
         case "$1" in
             live|tail|stream) view_logs_live ;;
-            api) view_api_logs ;;
-            app) view_app_logs ;;
-            systemd|journal) view_systemd_logs ;;
+            security) view_security_logs ;;
+            proxy) view_proxy_logs ;;
             file) view_docker_file_logs ;;
             filter) view_logs_filtered "${2:-}" ;;
             stats) view_logs_stats ;;
@@ -229,9 +213,8 @@ main() {
                 echo ""
                 echo "Commands:"
                 echo "  live|tail|stream   - View live container logs"
-                echo "  api                - View API server logs"
-                echo "  app                - View React app logs"
-                echo "  systemd|journal    - View systemd service logs"
+                echo "  security           - View blocked IPs and failed logins"
+                echo "  proxy              - View Docker proxy logs"
                 echo "  file               - View Docker file logs"
                 echo "  filter <pattern>   - View logs matching pattern"
                 echo "  stats              - Show log statistics"

@@ -134,6 +134,7 @@ A service whose variables are empty simply shows as *non configuré* on the dash
 |---|---|
 | `node scripts/set-password.cjs` | Set or change the dashboard password (hidden prompt, scrypt hash only). Rotates `SESSION_SECRET`, which signs out every session. |
 | `node scripts/gmail-auth.cjs` | Get a Gmail refresh token via a local loopback redirect and write it into `GMAIL_ACCOUNTS`. |
+| `bash scripts/logs.sh [live\|security\|proxy\|stats\|export]` | Log viewer — `security` shows blocked IPs and failed logins. Interactive menu without arguments. |
 
 Apply changes to `.env` with `docker compose up -d --force-recreate`.
 
@@ -214,7 +215,7 @@ mon-dashboard/
 │       ├── layout/              # CommandBar, Section
 │       ├── ui/                  # Tile, Gauge, StatusDot, StateMessage, PosterCard
 │       └── widgets/             # One file per tile / section
-├── scripts/                     # set-password, Gmail OAuth, service install
+├── scripts/                     # set-password, Gmail OAuth, logs helper
 ├── Dockerfile                   # Multi-stage build (builder + slim runtime)
 ├── docker-compose.yml           # Dashboard + read-only Docker socket proxy
 └── .env.example                 # Full configuration reference
