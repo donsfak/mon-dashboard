@@ -800,8 +800,12 @@ app.get('/api/network/orange-speed-test', async (req, res) => {
 });
 
 // ============= QBITTORRENT API =============
-// SID is auth state (not data), kept outside main cache
+// Session cookie is auth state (not data), kept outside main cache.
+// Stored as the full "name=value" pair: qBittorrent < 5 names it SID, 5.x names it QBT_SID_<port>.
 let qbtSid = null;
+// After a failed login, wait before retrying: qBittorrent bans IPs after repeated failures
+const QBT_LOGIN_BACKOFF_MS = 5 * 60 * 1000;
+let qbtLoginBlockedUntil = 0;
 
 const formatSpeed = (bps) => {
   if (!bps || bps === 0) return '0 KB/s';
@@ -814,6 +818,7 @@ const qbtLogin = async () => {
   const username = process.env.QBITTORRENT_USERNAME;
   const password = process.env.QBITTORRENT_PASSWORD;
   if (!url || !username || !password) return null;
+  if (Date.now() < qbtLoginBlockedUntil) return null;
 
   const res = await fetch(`${url}/api/v2/auth/login`, {
     method: 'POST',
@@ -821,8 +826,13 @@ const qbtLogin = async () => {
     body: `username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`
   });
   const setCookie = res.headers.get('set-cookie') || '';
-  const match = setCookie.match(/SID=([^;]+)/);
-  return match ? match[1] : null;
+  const match = setCookie.match(/(?:^|[\s,])((?:QBT_)?SID(?:_\d+)?=[^;]+)/);
+  if (!match) {
+    qbtLoginBlockedUntil = Date.now() + QBT_LOGIN_BACKOFF_MS;
+    console.warn(`⚠️  qBittorrent login failed (HTTP ${res.status}) — retrying in ${QBT_LOGIN_BACKOFF_MS / 60000} min`);
+    return null;
+  }
+  return match[1];
 };
 
 const qbtFetch = async (path) => {
@@ -830,13 +840,13 @@ const qbtFetch = async (path) => {
   if (!qbtSid) qbtSid = await qbtLogin();
   if (!qbtSid) return null;
 
-  let res = await fetch(`${url}${path}`, { headers: { Cookie: `SID=${qbtSid}` } });
+  let res = await fetch(`${url}${path}`, { headers: { Cookie: qbtSid } });
 
-  // SID expired — re-login once
-  if (res.status === 403) {
+  // Session expired — re-login once (qBittorrent answers 403, or 401 in recent versions)
+  if (res.status === 401 || res.status === 403) {
     qbtSid = await qbtLogin();
     if (!qbtSid) return null;
-    res = await fetch(`${url}${path}`, { headers: { Cookie: `SID=${qbtSid}` } });
+    res = await fetch(`${url}${path}`, { headers: { Cookie: qbtSid } });
   }
 
   return res.ok ? res.json() : null;
