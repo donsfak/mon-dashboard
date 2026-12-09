@@ -1,0 +1,96 @@
+// Shapes returned by api.js — keep in sync with the backend routes
+
+export type DockerContainer = {
+  id: string;
+  name: string;
+  state: string;
+  status: string;
+  port: number | null;
+  image: string;
+};
+
+export type TailscaleDevice = {
+  id: string;
+  name: string;
+  ip: string;
+  os: string;
+  status: 'online' | 'offline';
+};
+
+export type JellyfinItem = {
+  id: string;
+  title: string;
+  episodeTitle: string | null;
+  episodeCode: string | null;
+  year?: number;
+  poster: string | null;
+  playCount: number;
+  lastPlayed: string | null;
+  playbackPosition: number; // seconds
+  duration: number;         // seconds
+};
+
+export type SeerrMedia = {
+  id: number;
+  title: string | null;
+  year: number | null;
+  type: string | null;
+  poster: string | null;
+  mediaStatus: number | null; // 4=partial, 5=available
+};
+
+export type SeerrRequest = SeerrMedia & {
+  requestStatus: number | null; // 1=pending, 2=approved, 3=declined
+  requestedBy: string | null;
+  avatar: string | null;
+  seasons: number[];
+};
+
+export type GmailInbox = { email: string; label: string; count: number; configured: boolean };
+
+export type Weather = {
+  city: string;
+  country: string;
+  temperature: number;
+  feelsLike: number;
+  humidity: number;
+  description: string;
+  weatherId: number;
+  windSpeed: number;
+};
+
+export type Disk = { path: string; label: string; percent: number; usedGb: number; totalGb: number };
+
+export type SystemResources = {
+  cpu: number;
+  ram: { percent: number; usedGb: number; totalGb: number };
+  disks: Disk[];
+  os?: string;
+  uptime?: string | null;
+};
+
+export type SvcStatus = { active: boolean; configured?: boolean; running?: number; total?: number };
+export type SystemStatus = { docker?: SvcStatus; tailscale?: SvcStatus; realDebrid?: SvcStatus };
+
+export type QbtStats = { active: number; dlSpeed: string; ulSpeed: string; dlRaw: number; ulRaw: number };
+
+export type PingResult = {
+  name: string;
+  host: string;
+  timestamp: string;
+  success: boolean;
+  avgLatency: number | null;
+  minLatency: number | null;
+  maxLatency: number | null;
+};
+export type PingData = Record<string, PingResult>;
+
+export type ServiceUpdates = Record<string, { updateAvailable: boolean | null }>;
+
+export type SpeedResult = {
+  download: number;
+  upload: number;
+  latency: number;
+  isp?: string | null;
+  server?: string | null;
+};

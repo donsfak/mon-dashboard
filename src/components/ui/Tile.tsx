@@ -1,0 +1,50 @@
+import { motion } from 'framer-motion';
+import type { ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
+import { fadeUp } from './motion';
+
+const accents = {
+  cyan:    'bg-cyan-400/10 text-cyan-300 ring-cyan-400/20',
+  violet:  'bg-violet-400/10 text-violet-300 ring-violet-400/20',
+  emerald: 'bg-emerald-400/10 text-emerald-300 ring-emerald-400/20',
+  amber:   'bg-amber-400/10 text-amber-300 ring-amber-400/20',
+  rose:    'bg-rose-400/10 text-rose-300 ring-rose-400/20',
+  orange:  'bg-orange-400/10 text-orange-300 ring-orange-400/20',
+} as const;
+
+export type Accent = keyof typeof accents;
+
+export function Tile({ className = '', children }: { className?: string; children: ReactNode }) {
+  return (
+    <motion.div variants={fadeUp} className={`tile ${className}`}>
+      {children}
+    </motion.div>
+  );
+}
+
+export function IconChip({ icon: Icon, accent = 'cyan', size = 'md' }: { icon: LucideIcon; accent?: Accent; size?: 'md' | 'lg' }) {
+  const box = size === 'lg' ? 'h-11 w-11 rounded-2xl' : 'h-8 w-8 rounded-xl';
+  const glyph = size === 'lg' ? 'h-5 w-5' : 'h-4 w-4';
+  return (
+    <span className={`grid shrink-0 place-items-center ring-1 ring-inset ${box} ${accents[accent]}`}>
+      <Icon className={glyph} aria-hidden />
+    </span>
+  );
+}
+
+export function TileHeader({ icon, title, accent = 'cyan', meta }: {
+  icon: LucideIcon;
+  title: string;
+  accent?: Accent;
+  meta?: ReactNode;
+}) {
+  return (
+    <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <IconChip icon={icon} accent={accent} />
+        <h3 className="truncate text-sm font-semibold text-white">{title}</h3>
+      </div>
+      {meta && <div className="flex shrink-0 items-center gap-2 text-xs text-slate-500">{meta}</div>}
+    </div>
+  );
+}
