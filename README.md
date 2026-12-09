@@ -191,6 +191,31 @@ Convention: `400` = service not configured, `401` = not signed in, `502`/`500` =
 
 ---
 
+## LAN firewall
+
+Docker publishes container ports *past* ufw, so every device on the LAN can reach Portainer, the *arr apps, qBittorrent's WebUI, etc. `host/lan-firewall.sh` hooks Docker's `DOCKER-USER` chain and drops **new connections arriving on the LAN interfaces**, except an allowlist:
+
+| Port | Kept open to the LAN for |
+|---|---|
+| 8096 | Jellyfin (TVs, phones) |
+| 5055 | Jellyseerr |
+| 6881 | BitTorrent peers |
+
+Tailscale, the host itself, container-to-container traffic and containers' outgoing connections are not affected. New containers are covered automatically.
+
+```bash
+sudo install -m 755 host/lan-firewall.sh /usr/local/sbin/mediahub-lan-firewall
+sudo install -m 644 host/mediahub-lan-firewall.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now mediahub-lan-firewall
+```
+
+- Status: `sudo mediahub-lan-firewall status` · dropped attempts: `journalctl -k | grep mediahub-lan`
+- Change the allowlist or interfaces in `/etc/default/mediahub-lan-firewall` (`ALLOW_PORTS="8096 5055 6881"`, `LAN_IFACES="eno1 wlp4s0"`), then `sudo systemctl restart mediahub-lan-firewall`
+- Disable: `sudo systemctl disable --now mediahub-lan-firewall`
+
+---
+
 ## Project structure
 
 ```
@@ -217,6 +242,7 @@ mon-dashboard/
 │       ├── ui/                  # Tile, Gauge, StatusDot, StateMessage, PosterCard
 │       └── widgets/             # One file per tile / section
 ├── scripts/                     # set-password, Gmail OAuth, logs helper
+├── host/                        # LAN firewall for Docker-published ports (systemd)
 ├── Dockerfile                   # Multi-stage build (builder + slim runtime)
 ├── docker-compose.yml           # Dashboard + read-only Docker socket proxy
 └── .env.example                 # Full configuration reference
