@@ -113,14 +113,16 @@ DISK_PATHS=/host_root,/mnt/Data
 
 ```bash
 # 1. Set GMAIL_OAUTH_CLIENT_ID and GMAIL_OAUTH_CLIENT_SECRET in .env
-# 2. Run the token generator
+# 2. Run the token generator (loopback flow — no code to copy/paste)
 node scripts/gmail-auth.cjs
-# 3. Open the URL, authorize, paste the code
-# 4. Copy the printed refresh token into GMAIL_ACCOUNTS in .env
-# 5. docker compose up -d --force-recreate
+# 3. Open the printed URL on this machine and authorize
+#    → the refresh token is written into GMAIL_ACCOUNTS in .env automatically
+# 4. docker compose up -d --force-recreate
 ```
 
 > The Google Cloud OAuth app must be in **Testing** mode with your email added as a test user.
+> Use a **Desktop app** OAuth client (loopback redirects work on any port). With a *Web application*
+> client, add `http://127.0.0.1:53682` to its Authorized redirect URIs.
 
 ---
 
