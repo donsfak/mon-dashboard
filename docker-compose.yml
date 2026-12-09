@@ -1,49 +1,74 @@
 services:
   # ============================================
+  # Read-only Docker API proxy
+  # ============================================
+  # The dashboard only needs to *list* containers. Instead of handing it the raw
+  # Docker socket (= root on the host), it talks to this proxy, which only allows
+  # GET /containers/*. Everything else (start/stop, exec, images, POST…) is denied.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:3.4
+    container_name: mediahub-docker-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - docker-proxy
+
+  # ============================================
   # Main Dashboard Service
   # ============================================
   dashboard:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        NODE_ENV: production
-        DOCKER_GID: "985"       # Must match: stat -c '%g' /var/run/docker.sock
 
     container_name: mediahub-dashboard
     restart: unless-stopped
+    depends_on:
+      - docker-proxy
 
     # Security hardening
+    read_only: true            # immutable root filesystem
+    tmpfs:
+      - /tmp
+      - /home/app              # Ookla speedtest writes its config under $HOME
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     cap_add:
       - NET_RAW       # Required for fping (ICMP ping)
-    
-    # Networking
+
+    # Single port (API + frontend). IPv4 only: Docker would otherwise also listen on
+    # [::], where the source IP can be masked. Set BIND_ADDRESS to restrict the
+    # listening interface; the app also filters clients via ALLOWED_NETWORKS.
     ports:
-      - "${DASHBOARD_PORT:-3000}:3000"      # React frontend
-      - "${API_PORT:-3001}:3001"            # Express API
-    
+      - "${BIND_ADDRESS:-0.0.0.0}:${DASHBOARD_PORT:-3000}:3000"
+
     environment:
       # Node
       NODE_ENV: production
-      
-      # API Configuration
-      API_PORT: ${API_PORT:-3001}
+
+      # Server
+      API_PORT: 3000
       API_HOST: 0.0.0.0
-      DOCKER_SOCK: /var/run/docker.sock
-      
+      DOCKER_HOST: tcp://docker-proxy:2375
+
+      # Access control (set in .env — see scripts/set-password.cjs)
+      DASHBOARD_PASSWORD_HASH: ${DASHBOARD_PASSWORD_HASH:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:-100.64.0.0/10,127.0.0.0/8,172.16.0.0/12}
+
       # Tailscale (set in .env)
       TAILSCALE_API_KEY: ${TAILSCALE_API_KEY:-}
       TAILSCALE_TAILNET: ${TAILSCALE_TAILNET:-}
-      
+
       # Orange CI / Network Testing
       ORANGE_TIMEOUT: ${ORANGE_TIMEOUT:-5000}
-      
-      # Vite Frontend Config
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:3001}
 
       # Arr stack (set in .env)
       SONARR_URL: ${SONARR_URL:-}
@@ -95,14 +120,14 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
-    # Volumes for data persistence and Docker socket access
+    # Minimal mounts — no Docker socket, no full host filesystem
     volumes:
-      # Docker socket access (for monitoring)
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Host OS name. Disk usage of "/" is read from the container's own overlay,
+      # which lives on the host root filesystem.
+      - /etc/os-release:/host_root/etc/os-release:ro
 
-      # Host filesystem mounts for real disk monitoring
-      - /:/host_root:ro
-      - /mnt/Data:/mnt/Data:ro
+      # Empty probe directory on the data disk: enough for `df`, exposes no files
+      - /mnt/Data/.mediahub-probe:/mnt/Data:ro
 
       # Logs persistence
       - ./logs:/app/logs
@@ -116,6 +141,7 @@ services:
         limits:
           cpus: '2'
           memory: 512M
+          pids: 200            # caps fork bombs / runaway processes
         reservations:
           cpus: '0.5'
           memory: 256M
@@ -130,7 +156,7 @@ services:
     
     # Health check
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3001/api/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -138,6 +164,7 @@ services:
     
     networks:
       - mediahub
+      - docker-proxy
 
   # ============================================
   # Optional: Watchtower for auto-updates
@@ -196,6 +223,9 @@ services:
 networks:
   mediahub:
     driver: bridge
+  # Internal-only network: the Docker proxy is unreachable from outside
+  docker-proxy:
+    internal: true
 
 # ============================================
 # Volumes for persistence

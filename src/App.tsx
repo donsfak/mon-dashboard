@@ -1,4 +1,5 @@
 import { MotionConfig } from 'framer-motion';
+import { AuthGate } from './auth/AuthGate';
 import { DashboardDataProvider } from './data/DashboardDataProvider';
 import { useLiveServices } from './data/derive';
 import { CommandBar } from './components/layout/CommandBar';
@@ -78,9 +79,11 @@ function Dashboard() {
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
-      <DashboardDataProvider>
-        <Dashboard />
-      </DashboardDataProvider>
+      <AuthGate>
+        <DashboardDataProvider>
+          <Dashboard />
+        </DashboardDataProvider>
+      </AuthGate>
     </MotionConfig>
   );
 }

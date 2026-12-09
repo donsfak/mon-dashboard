@@ -18,13 +18,17 @@ export function useInternetSpeed() {
   const [speed, setSpeed] = useState<SpeedResult | null>(() => readStored(STORAGE_KEY, JSON.parse));
   const [testedAt, setTestedAt] = useState<Date | null>(() => readStored(`${STORAGE_KEY}_ts`, (s) => new Date(s)));
   const [running, setRunning] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   const measure = async () => {
     setRunning(true);
-    setFailed(false);
+    setFailed(null);
     try {
-      const res = await fetch(`${API_BASE}/network/orange-speed-test`);
+      const res = await fetch(`${API_BASE}/network/orange-speed-test`, { method: 'POST' });
+      if (res.status === 429) {
+        setFailed('Un test vient d\'être lancé — réessaie dans 2 min');
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const { speedtest: r } = await res.json();
       if (!r?.success) throw new Error('No result');
@@ -38,7 +42,7 @@ export function useInternetSpeed() {
       } catch { /* storage unavailable — keep the in-memory result */ }
     } catch (err) {
       console.warn('Speed test failed:', err);
-      setFailed(true);
+      setFailed('Le test a échoué');
     } finally {
       setRunning(false);
     }

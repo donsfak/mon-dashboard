@@ -24,6 +24,7 @@ COPY vite.config.ts ./
 COPY postcss.config.js ./
 COPY tailwind.config.js ./
 COPY api.js ./
+COPY server/ ./server/
 
 # Build the React application
 RUN npm run build
@@ -32,9 +33,6 @@ RUN npm run build
 # STAGE 2: Production Stage (Minimal runtime)
 # ============================================
 FROM node:20-alpine AS runtime
-
-# DOCKER_GID must match the host docker socket GID (stat -c '%g' /var/run/docker.sock)
-ARG DOCKER_GID=985
 
 # Install runtime dependencies
 RUN apk add --no-cache \
@@ -53,11 +51,9 @@ RUN curl -fsSL "https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-linu
     rm /tmp/speedtest.tgz && \
     chmod +x /usr/local/bin/speedtest
 
-# Create non-root app user + dockerhost group so app can read Docker socket
+# Non-root user. No docker group: Docker is reached through the read-only socket proxy
 RUN addgroup -g 1001 app && \
-    adduser -D -u 1001 -G app app && \
-    addgroup -g ${DOCKER_GID} dockerhost && \
-    adduser app dockerhost
+    adduser -D -u 1001 -G app app
 
 WORKDIR /app
 
@@ -67,12 +63,12 @@ COPY package*.json ./
 # Install production dependencies only
 ENV NODE_ENV=production
 RUN npm ci --omit=dev --prefer-offline && \
-    npm install -g serve concurrently && \
     npm cache clean --force
 
 # Copy built application from builder stage
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/api.js ./api.js
+COPY --from=builder /app/server ./server
 
 # Create directories for logging and data
 RUN mkdir -p /app/logs /app/data && \
@@ -83,16 +79,15 @@ USER app
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:3001/api/health || exit 1
+    CMD curl -f http://localhost:3000/api/health || exit 1
 
-# Expose ports
-EXPOSE 3000 3001
+# Single port: Express serves both the API and the built frontend
+EXPOSE 3000
 
 # Use tini as PID 1 for proper signal handling
 ENTRYPOINT ["/sbin/tini", "--"]
 
-# Default command: Run API and static production frontend
-CMD ["concurrently", "\"node api.js\"", "\"serve -s dist -l 3000\""]
+CMD ["node", "api.js"]
 
 # ============================================
 # Build metadata

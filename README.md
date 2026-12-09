@@ -54,8 +54,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Frontend → `http://localhost:3000`  
-API → `http://localhost:3001`
+Dashboard + API → `http://localhost:3000` (set a password first — see **Security**)
 
 ---
 
@@ -138,7 +137,7 @@ node scripts/gmail-auth.cjs
 | `GET /api/jellyseer/recently-added` | Recently added media with availability | 60 s |
 | `GET /api/services/updates` | Update check — Sonarr/Radarr/Prowlarr/Jellyfin | 5 min |
 | `GET /api/network/orange-ping` | Latency to Google DNS + Cloudflare DNS | 30 s |
-| `GET /api/network/orange-speed-test` | Official Ookla speedtest (on demand) | — |
+| `POST /api/network/orange-speed-test` | Official Ookla speedtest (on demand, 1 per 2 min) | — |
 | `GET /api/system/resources` | CPU, RAM, disks, OS, uptime | 8 s |
 | `GET /api/system/status` | Docker · Tailscale · Real-Debrid live checks | 30 s |
 | `GET /api/gmail/inboxes` | Unread counts via Gmail OAuth | 2 min |
@@ -150,12 +149,17 @@ node scripts/gmail-auth.cjs
 
 ## Security
 
-- Container runs as non-root `app` user with Docker-socket access via group membership
-- `no-new-privileges:true` + all capabilities dropped except `NET_RAW` (fping)
-- [Helmet](https://helmetjs.github.io/) security headers on every API response
-- Rate limiting: 200 requests / minute per IP
-- 30 s request timeout + 10 kb body limit
-- `CORS` logged for unknown origins
+| Layer | Protection |
+|---|---|
+| **Authentication** | Single password (scrypt hash only), signed `HttpOnly` + `SameSite=Strict` session cookie (7 days). Set it with `node scripts/set-password.cjs` — this also revokes all sessions. Login is limited to 5 failed attempts / 15 min per IP. |
+| **Network filter** | Docker publishes ports *past* ufw, so the app checks the client IP itself: Tailscale, loopback and Docker bridges only by default (`ALLOWED_NETWORKS`). LAN clients get `403`. IPv4 only. |
+| **Docker access** | No Docker socket in the dashboard: it talks to a [read-only socket proxy](https://github.com/Tecnativa/docker-socket-proxy) that only allows listing containers. |
+| **Host access** | Only `/etc/os-release` and an empty probe directory are mounted — no host filesystem. |
+| **Container** | Read-only root filesystem, non-root user, all capabilities dropped except `NET_RAW`, `no-new-privileges`, CPU / memory / PID limits. |
+| **HTTP** | Helmet headers with a strict Content-Security-Policy, same-origin API (no CORS), cross-origin writes refused, generic error messages, 30 s timeout, 10 kB body limit, 200 req/min per IP. |
+| **Abuse** | Speedtest is `POST`, one at a time, at most every 2 min. |
+| **Commands** | `execFile` only (no shell), validated hosts. |
+| **Secrets** | Jellyfin posters are proxied so the API key never reaches the browser; tokens are written to `.env` by the helper scripts, never printed. |
 
 ---
 
@@ -191,7 +195,7 @@ mon-dashboard/
 
 ```bash
 npm install
-npm run dev        # Vite + API server (concurrently on :3000 and :3001)
+npm run dev        # Vite (:5173, proxies /api) + API server (:3001)
 npm run build      # TypeScript check + Vite production build
 npm run lint       # ESLint
 ```

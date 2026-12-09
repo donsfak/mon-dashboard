@@ -1,18 +1,24 @@
 import 'dotenv/config';
 import express from 'express';
-import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import Docker from 'dockerode';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { createServer } from 'http';
+import { readFile } from 'fs/promises';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import os from 'os';
 import { google } from 'googleapis';
+import { ipAllowlist, authRoutes, requireAuth, sameOriginOnly } from './server/security.js';
 
 const app = express();
-const execAsync = promisify(exec);
-const docker = new Docker({ socketPath: '/var/run/docker.sock' });
+// execFile never goes through a shell, so values from config can't inject commands
+const execFileAsync = promisify(execFile);
+// Uses DOCKER_HOST (tcp://docker-proxy:2375, read-only proxy) when set, else the local socket
+const docker = new Docker();
+const DIST_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
 
 // Cache for reducing repeated API calls
 const cache = {
@@ -43,31 +49,31 @@ const setCacheData = (key, data) => {
   cache[key].timestamp = Date.now();
 };
 
-// ── Security headers ──────────────────────────────────────────────────────────
-app.use(helmet({
-  contentSecurityPolicy: false,       // SPA served separately on port 3000
-  crossOriginEmbedderPolicy: false
-}));
+// ── Network allowlist — first, so blocked clients get nothing else ────────────
+app.use(ipAllowlist());
 
-// ── CORS — restrict to same-host origins only ─────────────────────────────────
-const allowedOrigins = [
-  `http://localhost:3000`,
-  `http://127.0.0.1:3000`,
-  ...(process.env.VITE_API_BASE_URL
-    ? [process.env.VITE_API_BASE_URL.replace('/api', '').replace(':3001', ':3000')]
-    : [])
-];
-app.use(cors({
-  origin: (origin, cb) => {
-    // Allow requests with no origin (same-host curl, server-to-server)
-    if (!origin || allowedOrigins.some(o => origin.startsWith(o.replace('/api', '')))) {
-      cb(null, true);
-    } else {
-      cb(null, true); // personal dashboard: stay permissive but log unknown origins
-      if (origin) console.warn(`⚠️  CORS: unexpected origin ${origin}`);
+// ── Security headers + Content-Security-Policy (frontend is served from here) ─
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      // framer-motion animates through inline style attributes
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+      // TMDB posters, Jellyseerr avatars (relative or Gravatar/Plex)
+      imgSrc: ["'self'", 'data:', 'https:', ...(() => { try { return [new URL(process.env.JELLYSEERR_URL).origin]; } catch { return []; } })()],
+      connectSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+      formAction: ["'self'"],
+      baseUri: ["'self'"],
+      // Served over plain HTTP inside Tailscale — don't force https sub-requests
+      upgradeInsecureRequests: null
     }
   },
-  credentials: true
+  crossOriginEmbedderPolicy: false,
+  hsts: false
 }));
 
 // ── Rate limiting — generous for personal use (200 req/min per IP) ─────────────
@@ -86,6 +92,11 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json({ limit: '10kb' })); // Limit body size
+
+// ── Authentication: same-origin writes, login routes, then lock the rest of /api ─
+app.use(sameOriginOnly);
+authRoutes(app);
+app.use(requireAuth);
 
 // ============= PING FUNCTIONALITY =============
 // Network monitoring servers (configurable via environment variables)
@@ -111,12 +122,16 @@ const CUSTOM_SERVERS = process.env.CUSTOM_NETWORK_SERVERS
   : null;
 
 // Ping function with timeout and retry logic
+const SAFE_HOST = /^[a-zA-Z0-9.-]+$/;
+
 const pingHost = async (host, timeout = 5000) => {
   try {
+    if (!SAFE_HOST.test(host)) throw new Error('Invalid host');
     // Method 1: Try fping first — -p 100 spaces pings 100ms apart → ~300ms total vs ~2s default
     try {
-      const { stdout } = await execAsync(
-        `fping -q -c 3 -p 100 -t ${timeout} ${host} 2>&1`,
+      // fping -q prints its summary on stderr
+      const { stderr: stdout } = await execFileAsync(
+        'fping', ['-q', '-c', '3', '-p', '100', '-t', String(timeout), host],
         { timeout }
       );
       // fping summary: "host : xmt/rcv/%loss = min/avg/max"
@@ -141,10 +156,7 @@ const pingHost = async (host, timeout = 5000) => {
       }
     } catch (e1) {
       // fping failed, try ping
-      const { stdout } = await execAsync(
-        `ping -c 3 -W 2 ${host} 2>&1`,
-        { timeout }
-      );
+      const { stdout } = await execFileAsync('ping', ['-c', '3', '-W', '2', host], { timeout });
       
       // Parse ping output: "min/avg/max/stddev = 45.1/45.2/45.3/0.1 ms"
       const match = stdout.match(/= ([\d.]+)\/([\d.]+)\/([\d.]+)\/([\d.]+)/);
@@ -173,7 +185,7 @@ const pingHost = async (host, timeout = 5000) => {
     // Method 2: Fallback to nslookup + timing (for containers without ICMP)
     const start = Date.now();
     try {
-      await execAsync(`nslookup ${host} 8.8.8.8`, { timeout: 2000 });
+      await execFileAsync('nslookup', [host, '8.8.8.8'], { timeout: 2000 });
       const latency = Date.now() - start;
       return {
         success: true,
@@ -189,8 +201,7 @@ const pingHost = async (host, timeout = 5000) => {
     // Method 3: Curl HEAD request timing
     const curlStart = Date.now();
     try {
-      await execAsync(`curl -I --max-time 3 --connect-timeout 2 http://${host} 2>/dev/null`, 
-        { timeout: 4000 });
+      await execFileAsync('curl', ['-sI', '--max-time', '3', '--connect-timeout', '2', `http://${host}`], { timeout: 4000 });
       const curlLatency = Date.now() - curlStart;
       return {
         success: true,
@@ -244,7 +255,7 @@ app.get('/api/docker/containers', async (req, res) => {
     res.json(data);
   } catch (error) {
     console.error('Docker API Error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Upstream service error' });
   }
 });
 
@@ -392,7 +403,7 @@ app.get('/api/jellyfin/movies', async (req, res) => {
     res.json(movies);
   } catch (error) {
     console.error('Jellyfin API Error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Upstream service error' });
   }
 });
 
@@ -420,9 +431,7 @@ app.get('/api/jellyfin/image/:itemId', async (req, res) => {
     const buffer = Buffer.from(await response.arrayBuffer());
     res.set({
       'Content-Type': response.headers.get('content-type') || 'image/jpeg',
-      'Cache-Control': 'public, max-age=86400',
-      // Frontend is served from another port (another origin) — allow it to embed the image
-      'Cross-Origin-Resource-Policy': 'cross-origin'
+      'Cache-Control': 'private, max-age=86400'
     });
     res.send(buffer);
   } catch (error) {
@@ -551,7 +560,7 @@ app.get('/api/jellyseer/requests', async (req, res) => {
     res.json(filteredRequests);
   } catch (error) {
     console.error('Jellyseerr requests error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Upstream service error' });
   }
 });
 
@@ -600,7 +609,7 @@ app.get('/api/jellyseer/recently-added', async (req, res) => {
     res.json(availableItems);
   } catch (error) {
     console.error('Jellyseerr recently added error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Upstream service error' });
   }
 });
 
@@ -684,7 +693,7 @@ app.get('/api/services/updates', async (req, res) => {
     res.json(results);
   } catch (error) {
     console.error('Service update check error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Upstream service error' });
   }
 });
 
@@ -716,7 +725,7 @@ app.get('/api/network/orange-ping', async (req, res) => {
     res.json(results);
   } catch (error) {
     console.error('Network Ping Error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Upstream service error' });
   }
 });
 
@@ -730,13 +739,23 @@ app.get('/api/network/metrics', async (req, res) => {
     });
   } catch (error) {
     console.error('Network Metrics Error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Upstream service error' });
   }
 });
 
 // Speed test against Orange servers
 // Speed test using the official Ookla Speedtest CLI (same engine as speedtest.net)
-app.get('/api/network/orange-speed-test', async (req, res) => {
+// A speedtest saturates the line for ~30 s: one at a time, at most one every 2 min
+const SPEEDTEST_COOLDOWN_MS = 2 * 60 * 1000;
+let speedtestRunning = false;
+let lastSpeedtestAt = 0;
+
+app.post('/api/network/orange-speed-test', async (req, res) => {
+  if (speedtestRunning) return res.status(429).json({ error: 'A speed test is already running' });
+  const wait = lastSpeedtestAt + SPEEDTEST_COOLDOWN_MS - Date.now();
+  if (wait > 0) return res.status(429).json({ error: `Retry in ${Math.ceil(wait / 1000)} s` });
+  speedtestRunning = true;
+  lastSpeedtestAt = Date.now();
   try {
     console.log('📊 Launching official Ookla speedtest (~20-30s)…');
 
@@ -744,14 +763,14 @@ app.get('/api/network/orange-speed-test', async (req, res) => {
     // --format=json gives machine-readable output
     let stdout;
     try {
-      ({ stdout } = await execAsync(
-        'speedtest --format=json --accept-license --accept-gdpr',
+      ({ stdout } = await execFileAsync(
+        'speedtest', ['--format=json', '--accept-license', '--accept-gdpr'],
         { timeout: 90000 }
       ));
     } catch (e) {
       // Fallback: try speedtest-cli (Python) if official binary not present
       console.warn('Official speedtest not found, falling back to speedtest-cli');
-      const fallback = await execAsync('speedtest-cli --json', { timeout: 90000 });
+      const fallback = await execFileAsync('speedtest-cli', ['--json'], { timeout: 90000 });
       stdout = fallback.stdout;
       const r = JSON.parse(stdout);
       return res.json({
@@ -796,6 +815,8 @@ app.get('/api/network/orange-speed-test', async (req, res) => {
   } catch (error) {
     console.error('Speed test error:', error.message);
     res.status(500).json({ error: 'Speed test failed. Check network connection.' });
+  } finally {
+    speedtestRunning = false;
   }
 });
 
@@ -879,7 +900,7 @@ app.get('/api/qbittorrent/stats', async (req, res) => {
     res.json(data);
   } catch (error) {
     console.error('qBittorrent API error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Upstream service error' });
   }
 });
 
@@ -930,7 +951,7 @@ app.get('/api/weather', async (req, res) => {
     res.json(data);
   } catch (error) {
     console.error('Weather API error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Upstream service error' });
   }
 });
 
@@ -976,14 +997,11 @@ app.get('/api/system/resources', async (req, res) => {
       try {
         // -P POSIX format works on both GNU coreutils and BusyBox (Alpine)
         // Fields: filesystem 1K-blocks used available use% mountpoint
-        const { stdout } = await execAsync(
-          `df -P "${diskPath}" 2>/dev/null | tail -1 | awk '{print $2,$3,$5}'`,
-          { timeout: 3000 }
-        );
-        const parts = stdout.trim().split(/\s+/);
-        const totalKb = parseInt(parts[0], 10) || 0;
-        const usedKb  = parseInt(parts[1], 10) || 0;
-        const percent = parseInt((parts[2] || '0').replace('%', ''), 10) || 0;
+        const { stdout } = await execFileAsync('df', ['-P', diskPath], { timeout: 3000 });
+        const parts = stdout.trim().split('\n').pop().split(/\s+/);
+        const totalKb = parseInt(parts[1], 10) || 0;
+        const usedKb  = parseInt(parts[2], 10) || 0;
+        const percent = parseInt((parts[4] || '0').replace('%', ''), 10) || 0;
         return {
           path:    diskPath,
           label:   diskPath === '/host_root' ? '/' : diskPath,
@@ -1000,19 +1018,15 @@ app.get('/api/system/resources', async (req, res) => {
     let hostOS = process.env.HOST_OS || null;
     if (!hostOS) {
       try {
-        const { stdout } = await execAsync(
-          "grep PRETTY_NAME /host_root/etc/os-release 2>/dev/null | cut -d= -f2 | tr -d '\"'",
-          { timeout: 2000 }
-        );
-        hostOS = stdout.trim() || os.type();
+        const osRelease = await readFile('/host_root/etc/os-release', 'utf8');
+        hostOS = osRelease.match(/^PRETTY_NAME="?([^"\n]*)"?/m)?.[1] || os.type();
       } catch (_) { hostOS = os.type(); }
     }
 
     // Real host uptime from /proc/uptime (seconds since boot)
     let uptime = null;
     try {
-      const { stdout } = await execAsync("awk '{print $1}' /proc/uptime", { timeout: 1000 });
-      const secs = parseFloat(stdout.trim());
+      const secs = parseFloat((await readFile('/proc/uptime', 'utf8')).split(' ')[0]);
       const d = Math.floor(secs / 86400);
       const h = Math.floor((secs % 86400) / 3600);
       const m = Math.floor((secs % 3600) / 60);
@@ -1024,7 +1038,7 @@ app.get('/api/system/resources', async (req, res) => {
     res.json(data);
   } catch (error) {
     console.error('System resources error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Upstream service error' });
   }
 });
 
@@ -1096,7 +1110,7 @@ app.get('/api/gmail/inboxes', async (req, res) => {
     res.json(results);
   } catch (error) {
     console.error('Gmail API Error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Upstream service error' });
   }
 });
 
@@ -1160,11 +1174,20 @@ app.get('/api/system/status', async (req, res) => {
 
 // Health check
 app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    timestamp: new Date().toISOString(),
-    uptime: Math.round(process.uptime())
-  });
+  res.json({ status: 'ok' });
+});
+
+// ── Frontend: static build + SPA fallback (same origin as the API — no CORS) ──
+app.use(express.static(DIST_DIR, {
+  index: false,
+  setHeaders: (res, filePath) => {
+    // Vite fingerprints /assets/*, so they can be cached forever
+    if (filePath.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  }
+}));
+app.use((req, res, next) => {
+  if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+  res.sendFile(path.join(DIST_DIR, 'index.html'), (err) => err && next());
 });
 
 // ── Global 404 + error handlers (must be last) ────────────────────────────────

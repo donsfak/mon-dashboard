@@ -1,4 +1,5 @@
-import { LayoutDashboard, ShieldCheck } from 'lucide-react';
+import { LayoutDashboard, LogOut, ShieldCheck } from 'lucide-react';
+import { useAuth } from '../../auth/context';
 import { systemData } from '../../config/services';
 import { useAlerts } from '../../data/derive';
 import { useDashboard } from '../../data/context';
@@ -41,6 +42,7 @@ function HealthPill() {
 
 export function CommandBar() {
   const active = useActiveSection(NAV.map((n) => n.id));
+  const { logout } = useAuth();
   const { docker } = useDashboard();
   const running = docker.data?.filter((c) => c.state === 'running').length;
 
@@ -83,6 +85,15 @@ export function CommandBar() {
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
             {systemData.ip}
           </span>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="grid h-7 w-7 place-items-center rounded-full border border-white/[0.06] bg-white/[0.03] text-slate-400 transition-colors hover:border-white/[0.15] hover:text-white"
+            aria-label="Se déconnecter"
+            title="Se déconnecter"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden />
+          </button>
         </div>
       </div>
     </header>
