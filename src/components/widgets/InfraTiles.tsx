@@ -43,7 +43,7 @@ export function DockerTile({ className = '' }: { className?: string }) {
         <StateMessage state={docker.state} service="Docker" />
       ) : (
         <>
-          <div className="mb-4 flex gap-1.5" role="tablist" aria-label="Filtrer les conteneurs">
+          <div className="segmented mb-5" role="tablist" aria-label="Filtrer les conteneurs">
             {filters.map((f) => (
               <button
                 key={f.id}
@@ -51,9 +51,6 @@ export function DockerTile({ className = '' }: { className?: string }) {
                 role="tab"
                 aria-selected={filter === f.id}
                 onClick={() => setFilter(f.id)}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                  filter === f.id ? 'bg-white/10 text-white' : 'text-slate-500 hover:bg-white/[0.05] hover:text-slate-300'
-                }`}
               >
                 {f.label} <span className="tabular-nums text-slate-500">{f.count}</span>
               </button>
@@ -62,15 +59,15 @@ export function DockerTile({ className = '' }: { className?: string }) {
           {shown.length === 0 ? (
             <EmptyMessage>Aucun conteneur dans cette catégorie</EmptyMessage>
           ) : (
-            <ul className="grid max-h-[26rem] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+            <ul className="grid max-h-[28rem] grid-cols-1 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
               {shown.map((c) => (
-                <li key={c.id} className="flex min-w-0 items-center gap-3 rounded-2xl border border-white/[0.05] bg-white/[0.02] px-3 py-2.5 transition-colors hover:border-white/[0.1] hover:bg-white/[0.04]">
+                <li key={c.id} className="well flex min-w-0 items-center gap-3 px-3.5 py-3 transition-colors hover:border-white/[0.12] hover:bg-white/[0.05]">
                   <StatusDot tone={containerTone(c.state)} label={c.state} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-slate-200" title={c.image}>{c.name}</p>
-                    <p className="truncate text-[11px] text-slate-500" title={c.status}>{dockerStatusFr(c.status)}</p>
+                    <p className="truncate text-xs text-slate-500" title={c.status}>{dockerStatusFr(c.status)}</p>
                   </div>
-                  {c.port && <span className="shrink-0 font-mono text-[10px] text-slate-500">:{c.port}</span>}
+                  {c.port && <span className="shrink-0 rounded-md bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-slate-400">:{c.port}</span>}
                 </li>
               ))}
             </ul>
@@ -87,7 +84,7 @@ function StatusRow({ label, status, detail }: { label: string; status?: SvcStatu
   const tone: Tone = !status ? 'idle' : status.configured === false ? 'idle' : status.active ? 'ok' : 'error';
   const text = !status ? '…' : status.configured === false ? 'Non configuré' : status.active ? 'Opérationnel' : 'Hors ligne';
   return (
-    <li className="flex items-center justify-between gap-3 py-2.5">
+    <li className="flex items-center justify-between gap-3 py-3">
       <span className="flex items-center gap-2.5 text-sm text-slate-200">
         <StatusDot tone={tone} pulse={tone === 'ok'} />
         {label}
@@ -114,15 +111,15 @@ export function PlatformTile({ className = '' }: { className?: string }) {
           <StatusRow label="Real-Debrid" status={s?.realDebrid} />
         </ul>
       )}
-      <dl className="mt-3 grid grid-cols-3 gap-3 border-t border-white/[0.06] pt-3 text-xs">
+      <dl className="mt-4 grid grid-cols-3 gap-2 text-xs">
         {[
           { label: 'Système', value: resources.data?.os ?? '—' },
           { label: 'Uptime',  value: resources.data?.uptime ?? '—' },
           { label: 'IP VPN',  value: systemData.ip, mono: true },
         ].map(({ label, value, mono }) => (
-          <div key={label} className="min-w-0">
+          <div key={label} className="well min-w-0 px-3 py-2.5">
             <dt className="text-slate-500">{label}</dt>
-            <dd className={`mt-0.5 truncate font-medium ${mono ? 'font-mono text-cyan-300' : 'text-slate-200'}`} title={value}>{value}</dd>
+            <dd className={`mt-1 truncate text-sm font-medium ${mono ? 'font-mono text-[13px] text-cyan-300' : 'text-slate-200'}`} title={value}>{value}</dd>
           </div>
         ))}
       </dl>
@@ -164,11 +161,13 @@ export function TailscaleTile({ className = '' }: { className?: string }) {
           {devices.map((d) => {
             const Icon = deviceIcon(d.os);
             return (
-              <li key={d.id} className="flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-white/[0.04]">
-                <Icon className={`h-4 w-4 shrink-0 ${d.status === 'online' ? 'text-slate-300' : 'text-slate-600'}`} aria-hidden />
+              <li key={d.id} className="flex items-center gap-3 rounded-2xl px-2.5 py-2 transition-colors hover:bg-white/[0.04]">
+                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ring-1 ring-inset ${d.status === 'online' ? 'bg-violet-400/10 text-violet-300 ring-violet-400/20' : 'bg-white/[0.03] text-slate-500 ring-white/[0.06]'}`}>
+                  <Icon className="h-4 w-4" aria-hidden />
+                </span>
                 <div className="min-w-0 flex-1">
                   <p className={`truncate text-sm ${d.status === 'online' ? 'text-slate-200' : 'text-slate-500'}`}>{d.name}</p>
-                  <p className="font-mono text-[10px] text-slate-500">{d.ip}</p>
+                  <p className="font-mono text-[11px] text-slate-500">{d.ip}</p>
                 </div>
                 <StatusDot tone={d.status === 'online' ? 'ok' : 'idle'} label={d.status === 'online' ? 'en ligne' : 'hors ligne'} />
               </li>

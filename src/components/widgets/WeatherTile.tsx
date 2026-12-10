@@ -20,28 +20,33 @@ export function WeatherTile({ className = '' }: { className?: string }) {
   const { Icon, color } = weatherIcon(w?.weatherId ?? 800);
 
   return (
-    <Tile className={className}>
+    <Tile className={`flex flex-col ${className}`}>
+      <div aria-hidden className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-amber-400/15 blur-3xl" />
       <TileHeader icon={Sun} accent="amber" title={w ? w.city : 'Météo'} meta={w?.country} />
       {weather.state !== 'ok' || !w ? (
         <StateMessage state={weather.state} service="Météo" compact />
       ) : (
         <>
-          <div className="flex items-center justify-between">
-            <p className="font-display text-5xl font-semibold tracking-tight text-white tabular-nums">
-              {w.temperature}<span className="text-2xl text-slate-500">°C</span>
-            </p>
-            <Icon className={`h-12 w-12 ${color} drop-shadow-[0_0_14px_currentColor]`} aria-hidden />
+          <div className="relative flex items-center justify-between gap-4">
+            <div>
+              <p className="font-display text-6xl font-semibold leading-none tracking-tight text-white tabular-nums">
+                {w.temperature}<span className="align-top text-2xl font-medium text-slate-500">°C</span>
+              </p>
+              <p className="mt-2 text-sm capitalize text-slate-400">{w.description}</p>
+            </div>
+            <span className="grid h-20 w-20 shrink-0 place-items-center rounded-full bg-white/[0.04] ring-1 ring-inset ring-white/[0.06]">
+              <Icon className={`h-11 w-11 ${color} drop-shadow-[0_0_16px_currentColor]`} aria-hidden />
+            </span>
           </div>
-          <p className="mt-1 text-sm capitalize text-slate-400">{w.description}</p>
-          <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-4 text-xs">
+          <dl className="relative mt-auto grid grid-cols-3 gap-2 pt-6 text-xs">
             {[
               { icon: Thermometer, label: 'Ressenti', value: `${w.feelsLike}°` },
-              { icon: Droplets,    label: 'Humidité', value: `${w.humidity}%` },
+              { icon: Droplets,    label: 'Humidité', value: `${w.humidity} %` },
               { icon: Wind,        label: 'Vent',     value: `${w.windSpeed} m/s` },
             ].map(({ icon: I, label, value }) => (
-              <div key={label}>
-                <dt className="flex items-center gap-1 text-slate-500"><I className="h-3 w-3" aria-hidden />{label}</dt>
-                <dd className="mt-0.5 font-medium text-slate-200 tabular-nums">{value}</dd>
+              <div key={label} className="well px-3 py-2.5">
+                <dt className="flex items-center gap-1.5 text-slate-500"><I className="h-3.5 w-3.5" aria-hidden />{label}</dt>
+                <dd className="mt-1 text-sm font-semibold text-slate-200 tabular-nums">{value}</dd>
               </div>
             ))}
           </dl>
