@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import { KeyRound, LayoutDashboard, Loader2, Lock } from 'lucide-react';
 import { API_BASE } from '../lib/api';
+import { ThemeSwitch } from '../components/ui/ThemeSwitch';
 
 const ERRORS: Record<number, string> = {
   401: 'Mot de passe incorrect.',
@@ -40,6 +41,7 @@ export function LoginScreen({ configured, onSuccess }: { configured: boolean; on
 
   return (
     <main className="grid min-h-screen place-items-center px-4">
+      <div className="fixed right-4 top-4 z-10"><ThemeSwitch /></div>
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}

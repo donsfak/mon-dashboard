@@ -1,11 +1,11 @@
-import { LayoutDashboard, LogOut, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { LayoutDashboard, LogOut, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../auth/context';
 import { systemData } from '../../config/services';
 import { useAlerts } from '../../data/derive';
 import { useDashboard } from '../../data/context';
 import { useActiveSection } from '../../lib/hooks';
-import { useTheme } from '../../lib/theme';
 import { StatusDot } from '../ui/StatusDot';
+import { ThemeSwitch } from '../ui/ThemeSwitch';
 import type { Tone } from '../../lib/format';
 
 const NAV = [
@@ -14,24 +14,6 @@ const NAV = [
   { id: 'services', label: 'Services' },
   { id: 'infra', label: 'Infrastructure' },
 ];
-
-function ThemeToggle() {
-  const { theme, toggle } = useTheme();
-  const label = theme === 'light' ? 'Passer au thème sombre' : 'Passer au thème clair';
-  const Icon = theme === 'light' ? Moon : Sun;
-
-  return (
-    <button
-      type="button"
-      onClick={toggle}
-      className="grid h-7 w-7 place-items-center rounded-full border border-white/[0.06] bg-white/[0.03] text-slate-400 transition-colors hover:border-white/[0.15] hover:text-white"
-      aria-label={label}
-      title={label}
-    >
-      <Icon className="h-3.5 w-3.5" aria-hidden />
-    </button>
-  );
-}
 
 function HealthPill() {
   const alerts = useAlerts();
@@ -104,7 +86,7 @@ export function CommandBar() {
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
             {systemData.ip}
           </span>
-          <ThemeToggle />
+          <ThemeSwitch />
           <button
             type="button"
             onClick={() => void logout()}
