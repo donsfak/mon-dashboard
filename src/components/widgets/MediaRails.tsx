@@ -41,8 +41,8 @@ const typeBadge = (type: string | null) =>
 
 // mediaStatus: 3=processing, 4=partial, 5=available
 const availability = (mediaStatus: number | null) =>
-  mediaStatus === 5 ? <Badge className="bg-emerald-500/90 text-white">Dispo</Badge>
-  : mediaStatus === 4 ? <Badge className="bg-amber-500/90 text-white">Partiel</Badge>
+  mediaStatus === 5 ? <Badge className="bg-emerald-500/90 text-snow">Dispo</Badge>
+  : mediaStatus === 4 ? <Badge className="bg-amber-500/90 text-snow">Partiel</Badge>
   : null;
 
 const requestStatus = (r: SeerrRequest) => {

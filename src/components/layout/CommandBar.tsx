@@ -5,6 +5,7 @@ import { useAlerts } from '../../data/derive';
 import { useDashboard } from '../../data/context';
 import { useActiveSection } from '../../lib/hooks';
 import { StatusDot } from '../ui/StatusDot';
+import { ThemeSwitch } from '../ui/ThemeSwitch';
 import type { Tone } from '../../lib/format';
 
 const NAV = [
@@ -51,7 +52,7 @@ export function CommandBar() {
       <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-4 px-4 sm:px-6 lg:px-8">
         <a href="#apercu" className="flex shrink-0 items-center gap-2.5">
           <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-cyan-400 to-violet-500 shadow-lg shadow-cyan-500/20">
-            <LayoutDashboard className="h-4 w-4 text-white" aria-hidden />
+            <LayoutDashboard className="h-4 w-4 text-snow" aria-hidden />
           </span>
           <span className="hidden font-display text-sm font-bold tracking-[0.2em] text-white sm:inline">MEDIAHUB</span>
         </a>
@@ -85,6 +86,7 @@ export function CommandBar() {
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
             {systemData.ip}
           </span>
+          <ThemeSwitch />
           <button
             type="button"
             onClick={() => void logout()}

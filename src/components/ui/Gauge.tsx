@@ -17,7 +17,7 @@ export function Gauge({ percent, color, label, sub, size = 76 }: {
     <div className="flex flex-col items-center gap-2" role="meter" aria-valuenow={clamped} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
       <div className="relative" style={{ width: size, height: size }}>
         <svg width={size} height={size} className="-rotate-90" aria-hidden>
-          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgb(255 255 255 / 0.06)" strokeWidth={stroke} />
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" className="stroke-white/[0.06]" strokeWidth={stroke} />
           <motion.circle
             cx={size / 2} cy={size / 2} r={r} fill="none"
             stroke={color} strokeWidth={stroke} strokeLinecap="round"
