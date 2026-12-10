@@ -10,7 +10,7 @@ export function InboxTile({ className = '' }: { className?: string }) {
   const unread = connected.reduce((sum, i) => sum + i.count, 0);
 
   return (
-    <Tile className={className}>
+    <Tile className={`flex flex-col ${className}`}>
       <TileHeader icon={Mail} accent="rose" title="Boîtes mail" />
       {gmail.state !== 'ok' ? (
         <StateMessage state={gmail.state} service="Gmail" compact />
@@ -19,16 +19,16 @@ export function InboxTile({ className = '' }: { className?: string }) {
       ) : (
         <>
           {connected.length > 0 && (
-            <p className="mb-3 font-display text-4xl font-semibold tabular-nums text-white">
-              {unread}<span className="ml-2 text-sm font-normal text-slate-500">non lu{unread > 1 ? 's' : ''}</span>
+            <p className="mb-5 font-display text-5xl font-semibold leading-none tabular-nums text-white">
+              {unread}<span className="ml-2 font-sans text-sm font-normal text-slate-500">non lu{unread > 1 ? 's' : ''}</span>
             </p>
           )}
-          <ul className="space-y-1.5">
+          <ul className="space-y-2">
             {inboxes.map((inbox) => (
-              <li key={inbox.email} className="flex items-center justify-between gap-3 rounded-xl px-3 py-2 transition-colors hover:bg-white/[0.04]">
+              <li key={inbox.email} className="well flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-white/[0.05]">
                 <div className="min-w-0">
                   <p className="truncate text-sm text-slate-200">{inbox.label}</p>
-                  <p className="truncate text-[11px] text-slate-500">{inbox.email}</p>
+                  <p className="truncate text-xs text-slate-500">{inbox.email}</p>
                 </div>
                 {inbox.configured ? (
                   <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
@@ -37,7 +37,7 @@ export function InboxTile({ className = '' }: { className?: string }) {
                     {inbox.count}
                   </span>
                 ) : (
-                  <span className="shrink-0 text-[11px] text-amber-300/80" title="Jeton OAuth expiré — relancer scripts/gmail-auth.cjs">déconnecté</span>
+                  <span className="shrink-0 text-xs text-amber-300" title="Jeton OAuth expiré — relancer scripts/gmail-auth.cjs">déconnecté</span>
                 )}
               </li>
             ))}

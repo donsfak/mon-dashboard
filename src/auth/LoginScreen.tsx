@@ -46,12 +46,12 @@ export function LoginScreen({ configured, onSuccess }: { configured: boolean; on
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-        className="tile w-full max-w-sm p-7"
+        className="tile w-full max-w-sm p-8"
       >
         <div aria-hidden className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-gradient-to-br from-cyan-400/25 to-violet-500/20 blur-3xl" />
 
         <div className="relative">
-          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-cyan-400 to-violet-500 shadow-lg shadow-cyan-500/20">
+          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-cyan-400 via-violet-500 to-fuchsia-500 shadow-lg shadow-violet-500/30">
             <LayoutDashboard className="h-5 w-5 text-snow" aria-hidden />
           </span>
           <h1 className="mt-5 font-display text-2xl font-semibold tracking-tight text-white">MEDIAHUB</h1>
@@ -87,7 +87,7 @@ export function LoginScreen({ configured, onSuccess }: { configured: boolean; on
               <button
                 type="submit"
                 disabled={pending || !password}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-violet-500 py-2.5 text-sm font-semibold text-snow shadow-lg shadow-cyan-500/20 transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 via-violet-500 to-fuchsia-500 py-3 text-sm font-semibold text-snow shadow-lg shadow-cyan-500/20 transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Lock className="h-4 w-4" aria-hidden />}
                 Se connecter

@@ -7,9 +7,9 @@ export function StateMessage({ state, service, compact = false }: { state: Fetch
 
   if (state === 'loading') {
     return (
-      <div className={`space-y-2 ${compact ? 'py-1' : 'py-3'}`} aria-busy="true" aria-label="Chargement">
-        <div className="h-3 w-3/4 animate-pulse rounded-full bg-white/[0.06]" />
-        <div className="h-3 w-1/2 animate-pulse rounded-full bg-white/[0.06]" />
+      <div className={`space-y-2.5 ${compact ? 'py-1' : 'py-3'}`} aria-busy="true" aria-label="Chargement">
+        <div className="h-3 w-3/4 animate-pulse rounded-full bg-white/[0.07]" />
+        <div className="h-3 w-1/2 animate-pulse rounded-full bg-white/[0.05]" />
       </div>
     );
   }
@@ -24,7 +24,7 @@ export function StateMessage({ state, service, compact = false }: { state: Fetch
       <div className="min-w-0">
         <p className="text-sm font-medium">{service} {unconfigured ? 'non configuré' : 'injoignable'}</p>
         {!compact && (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-400">
             {unconfigured ? 'Ajoute ses variables dans .env.' : 'Service arrêté ou clé API refusée.'}
           </p>
         )}

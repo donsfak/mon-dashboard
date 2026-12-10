@@ -15,8 +15,8 @@ export function PosterCard({ poster, title, subtitle, topLeft, topRight, progres
   const showImage = poster && !broken;
 
   return (
-    <article className="group w-36 shrink-0 sm:w-40">
-      <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-white/[0.07] bg-slate-800/60 shadow-lg shadow-black/40">
+    <article className="group w-36 shrink-0 sm:w-44">
+      <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-white/[0.07] bg-slate-800/60 shadow-lg shadow-black/30 transition-[transform,box-shadow] duration-300 group-hover:-translate-y-1 group-hover:shadow-xl group-hover:shadow-violet-500/20 motion-reduce:transition-none motion-reduce:group-hover:translate-y-0">
         {showImage ? (
           <img
             src={poster}
@@ -34,14 +34,14 @@ export function PosterCard({ poster, title, subtitle, topLeft, topRight, progres
         {topLeft && <div className="absolute left-2 top-2">{topLeft}</div>}
         {topRight && <div className="absolute right-2 top-2">{topRight}</div>}
         {progress != null && progress > 0 && (
-          <div className="absolute inset-x-2 bottom-2 h-1 overflow-hidden rounded-full bg-white/15">
-            <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400" style={{ width: `${progress}%` }} />
+          <div className="absolute inset-x-2.5 bottom-2.5 h-1.5 overflow-hidden rounded-full bg-snow/20">
+            <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-violet-400" style={{ width: `${progress}%` }} />
           </div>
         )}
       </div>
-      <div className="mt-2 px-0.5">
-        <h4 className="truncate text-sm font-medium text-slate-100" title={title}>{title}</h4>
-        {subtitle && <p className="truncate text-xs text-slate-500">{subtitle}</p>}
+      <div className="mt-2.5 px-0.5">
+        <h4 className="truncate text-sm font-semibold text-slate-100" title={title}>{title}</h4>
+        {subtitle && <p className="truncate text-xs text-slate-400">{subtitle}</p>}
       </div>
     </article>
   );
@@ -49,7 +49,7 @@ export function PosterCard({ poster, title, subtitle, topLeft, topRight, progres
 
 export function Badge({ children, className }: { children: ReactNode; className: string }) {
   return (
-    <span className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider backdrop-blur ${className}`}>
+    <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider shadow-sm backdrop-blur ${className}`}>
       {children}
     </span>
   );

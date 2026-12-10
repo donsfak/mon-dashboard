@@ -40,23 +40,23 @@ export function NetworkTile({ className = '' }: { className?: string }) {
       {ping.state !== 'ok' || !ping.data ? (
         <StateMessage state={ping.state} service="Mesure de latence" compact />
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-4">
           {Object.entries(ping.data).map(([key, p]) => {
             const tone = p.success ? latencyTone(p.avgLatency) : 'error';
             const width = p.success && p.avgLatency != null ? Math.max(6, Math.min(100, (p.avgLatency / 150) * 100)) : 100;
             return (
               <li key={key}>
-                <div className="mb-1 flex items-center justify-between text-xs">
+                <div className="mb-1.5 flex items-center justify-between text-sm">
                   <span className="flex items-center gap-2 text-slate-300">
                     <StatusDot tone={tone} />
                     {p.name}
-                    <span className="font-mono text-[10px] text-slate-600">{p.host}</span>
+                    <span className="font-mono text-[11px] text-slate-500">{p.host}</span>
                   </span>
                   <span className={`font-mono font-medium tabular-nums ${toneText[tone]}`}>
                     {p.success ? `${p.avgLatency} ms` : 'hors ligne'}
                   </span>
                 </div>
-                <div className="h-1 overflow-hidden rounded-full bg-white/[0.06]">
+                <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
                   <div className={`h-full rounded-full bg-gradient-to-r ${toneBar[tone]}`} style={{ width: `${width}%` }} />
                 </div>
               </li>
@@ -66,8 +66,8 @@ export function NetworkTile({ className = '' }: { className?: string }) {
       )}
 
       {/* On-demand speedtest */}
-      <div className="mt-auto pt-4">
-        <div className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-3">
+      <div className="mt-auto pt-5">
+        <div className="well p-3.5">
           <div className="grid grid-cols-3 gap-2 text-center">
             {[
               { icon: ArrowDown, label: 'Descendant', value: speed?.download, unit: 'Mbps', color: 'text-cyan-300' },
@@ -75,10 +75,10 @@ export function NetworkTile({ className = '' }: { className?: string }) {
               { icon: GaugeIcon, label: 'Ping',       value: speed?.latency,  unit: 'ms',   color: 'text-amber-300' },
             ].map(({ icon: I, label, value, unit, color }) => (
               <div key={label}>
-                <p className={`font-display text-lg font-semibold tabular-nums ${running ? 'animate-pulse text-slate-600' : 'text-white'}`}>
-                  {value ?? '—'}<span className="ml-0.5 text-[10px] font-normal text-slate-500">{unit}</span>
+                <p className={`font-display text-xl font-semibold tabular-nums ${running ? 'animate-pulse text-slate-600' : 'text-white'}`}>
+                  {value ?? '—'}<span className="ml-0.5 text-[11px] font-normal text-slate-500">{unit}</span>
                 </p>
-                <p className="flex items-center justify-center gap-1 text-[10px] text-slate-500"><I className={`h-3 w-3 ${color}`} aria-hidden />{label}</p>
+                <p className="flex items-center justify-center gap-1 text-[11px] text-slate-500"><I className={`h-3 w-3 ${color}`} aria-hidden />{label}</p>
               </div>
             ))}
           </div>
@@ -86,11 +86,11 @@ export function NetworkTile({ className = '' }: { className?: string }) {
             type="button"
             onClick={() => void measure()}
             disabled={running}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-white/[0.06] py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-white/[0.1] disabled:cursor-wait disabled:opacity-70"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500/20 to-violet-500/20 py-2.5 text-sm font-medium text-slate-100 ring-1 ring-inset ring-white/[0.08] transition-[filter] hover:brightness-125 disabled:cursor-wait disabled:opacity-70"
           >
             {running ? <><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Test en cours… (~30 s)</> : 'Lancer un speedtest'}
           </button>
-          <p className="mt-2 truncate text-center text-[10px] text-slate-600">
+          <p className="mt-2 truncate text-center text-[11px] text-slate-500">
             {failed ? <span className="text-rose-300">{failed}</span>
               : testedAt ? `${timeAgo(testedAt)}${speed?.server ? ` · ${speed.server}` : ''}`
               : 'Aucun test récent'}

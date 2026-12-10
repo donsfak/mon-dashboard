@@ -8,7 +8,7 @@ export function Gauge({ percent, color, label, sub, size = 76 }: {
   sub: string;
   size?: number;
 }) {
-  const stroke = 6;
+  const stroke = 7;
   const r = (size - stroke) / 2;
   const circ = 2 * Math.PI * r;
   const clamped = Math.min(100, Math.max(0, percent));
@@ -28,13 +28,13 @@ export function Gauge({ percent, color, label, sub, size = 76 }: {
             style={{ filter: `drop-shadow(0 0 6px ${color}66)` }}
           />
         </svg>
-        <span className="absolute inset-0 flex items-center justify-center gap-px font-display text-base font-semibold tabular-nums text-white">
-          {Math.round(clamped)}<span className="text-[10px] text-slate-500">%</span>
+        <span className="absolute inset-0 flex items-center justify-center gap-px font-display text-lg font-semibold tabular-nums text-white">
+          {Math.round(clamped)}<span className="text-xs font-medium text-slate-500">%</span>
         </span>
       </div>
       <div className="text-center">
-        <p className="text-xs font-medium text-slate-200">{label}</p>
-        <p className="text-[10px] tabular-nums text-slate-500">{sub}</p>
+        <p className="text-sm font-medium text-slate-200">{label}</p>
+        <p className="text-xs tabular-nums text-slate-500">{sub}</p>
       </div>
     </div>
   );
