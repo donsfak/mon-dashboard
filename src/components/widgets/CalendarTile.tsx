@@ -31,7 +31,7 @@ export function CalendarTile({ className = '' }: { className?: string }) {
               aria-current={isToday ? 'date' : undefined}
               className={`grid aspect-square place-items-center rounded-lg tabular-nums ${
                 isToday
-                  ? 'bg-gradient-to-br from-cyan-400 to-violet-500 font-semibold text-white shadow-lg shadow-cyan-500/25'
+                  ? 'bg-gradient-to-br from-cyan-400 to-violet-500 font-semibold text-snow shadow-lg shadow-cyan-500/25'
                   : 'text-slate-400 hover:bg-white/[0.05]'
               }`}
             >

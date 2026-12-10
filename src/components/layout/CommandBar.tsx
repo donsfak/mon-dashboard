@@ -1,9 +1,10 @@
-import { LayoutDashboard, LogOut, ShieldCheck } from 'lucide-react';
+import { LayoutDashboard, LogOut, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { useAuth } from '../../auth/context';
 import { systemData } from '../../config/services';
 import { useAlerts } from '../../data/derive';
 import { useDashboard } from '../../data/context';
 import { useActiveSection } from '../../lib/hooks';
+import { useTheme } from '../../lib/theme';
 import { StatusDot } from '../ui/StatusDot';
 import type { Tone } from '../../lib/format';
 
@@ -13,6 +14,24 @@ const NAV = [
   { id: 'services', label: 'Services' },
   { id: 'infra', label: 'Infrastructure' },
 ];
+
+function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  const label = theme === 'light' ? 'Passer au thème sombre' : 'Passer au thème clair';
+  const Icon = theme === 'light' ? Moon : Sun;
+
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      className="grid h-7 w-7 place-items-center rounded-full border border-white/[0.06] bg-white/[0.03] text-slate-400 transition-colors hover:border-white/[0.15] hover:text-white"
+      aria-label={label}
+      title={label}
+    >
+      <Icon className="h-3.5 w-3.5" aria-hidden />
+    </button>
+  );
+}
 
 function HealthPill() {
   const alerts = useAlerts();
@@ -51,7 +70,7 @@ export function CommandBar() {
       <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-4 px-4 sm:px-6 lg:px-8">
         <a href="#apercu" className="flex shrink-0 items-center gap-2.5">
           <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-cyan-400 to-violet-500 shadow-lg shadow-cyan-500/20">
-            <LayoutDashboard className="h-4 w-4 text-white" aria-hidden />
+            <LayoutDashboard className="h-4 w-4 text-snow" aria-hidden />
           </span>
           <span className="hidden font-display text-sm font-bold tracking-[0.2em] text-white sm:inline">MEDIAHUB</span>
         </a>
@@ -85,6 +104,7 @@ export function CommandBar() {
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
             {systemData.ip}
           </span>
+          <ThemeToggle />
           <button
             type="button"
             onClick={() => void logout()}
