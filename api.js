@@ -34,6 +34,7 @@ const cache = {
   weather:                { data: null, timestamp: 0, ttl: 600000 },
   qbittorrentStats:       { data: null, timestamp: 0, ttl: 10000  },
   systemStatus:           { data: null, timestamp: 0, ttl: 30000  },
+  spotify:                { data: null, timestamp: 0, ttl: 5000   },
 };
 
 const getCacheData = (key) => {
@@ -1189,6 +1190,109 @@ app.get('/api/gmail/inboxes', async (req, res) => {
   } catch (error) {
     console.error('Gmail API Error:', error.message);
     res.status(500).json({ error: 'Upstream service error' });
+  }
+});
+
+// ============= SPOTIFY =============
+// Authorization-code flow: scripts/spotify-auth.cjs stores a refresh token in
+// .env; access tokens (1 h) are minted from it and cached in memory.
+let spotifyToken = { value: null, expiresAt: 0 };
+
+const spotifyConfigured = () =>
+  Boolean(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET && process.env.SPOTIFY_REFRESH_TOKEN);
+
+const spotifyAccessToken = async () => {
+  if (spotifyToken.value && Date.now() < spotifyToken.expiresAt - 60000) return spotifyToken.value;
+  const basic = Buffer.from(`${process.env.SPOTIFY_CLIENT_ID}:${process.env.SPOTIFY_CLIENT_SECRET}`).toString('base64');
+  const r = await withRetry(() => fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST',
+    headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: process.env.SPOTIFY_REFRESH_TOKEN }),
+    signal: AbortSignal.timeout(10000)
+  }));
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(`Spotify token: ${data.error || r.status}`), { auth: r.status === 400 || r.status === 401 });
+  spotifyToken = { value: data.access_token, expiresAt: Date.now() + data.expires_in * 1000 };
+  return spotifyToken.value;
+};
+
+const spotifyApi = async (path, init = {}) => {
+  const token = await spotifyAccessToken();
+  return withRetry(() => fetch(`https://api.spotify.com/v1${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, ...init.headers },
+    signal: AbortSignal.timeout(10000)
+  }));
+};
+
+// Album covers come largest first: take the ~300 px one
+const toSpotifyTrack = (item) => item && {
+  id: item.id,
+  title: item.name,
+  artists: (item.artists || item.show && [item.show] || []).map((a) => a.name).join(', '),
+  album: item.album?.name || item.show?.name || null,
+  image: (item.album?.images || item.images || [])[1]?.url || (item.album?.images || item.images || [])[0]?.url || null,
+  url: item.external_urls?.spotify || null,
+  durationMs: item.duration_ms || 0
+};
+
+app.get('/api/spotify/now-playing', async (req, res) => {
+  try {
+    const cached = getCacheData('spotify');
+    if (cached) return res.json(cached);
+    if (!spotifyConfigured()) return res.status(400).json({ error: 'Spotify not configured' });
+
+    const [playerRes, recentRes] = await Promise.all([
+      spotifyApi('/me/player?additional_types=episode'),
+      spotifyApi('/me/player/recently-played?limit=12')
+    ]);
+
+    // 204 = no active device
+    const player = playerRes.status === 200 ? await playerRes.json() : null;
+    const recent = recentRes.ok ? await recentRes.json() : { items: [] };
+
+    const seen = new Set();
+    const data = {
+      isPlaying: Boolean(player?.is_playing),
+      progressMs: player?.progress_ms ?? 0,
+      track: toSpotifyTrack(player?.item),
+      device: player?.device ? { name: player.device.name, type: player.device.type, volume: player.device.volume_percent } : null,
+      recent: (recent.items || [])
+        .filter(({ track }) => track && !seen.has(track.id) && seen.add(track.id))
+        .slice(0, 8)
+        .map(({ track, played_at }) => ({ ...toSpotifyTrack(track), playedAt: played_at }))
+    };
+
+    setCacheData('spotify', data);
+    res.json(data);
+  } catch (error) {
+    console.error('Spotify API error:', error.message);
+    res.status(502).json({ error: error.auth ? 'Spotify token rejected' : 'Spotify unreachable' });
+  }
+});
+
+// Playback controls (Spotify Premium only)
+const SPOTIFY_ACTIONS = {
+  play:     { method: 'PUT',  path: '/me/player/play' },
+  pause:    { method: 'PUT',  path: '/me/player/pause' },
+  next:     { method: 'POST', path: '/me/player/next' },
+  previous: { method: 'POST', path: '/me/player/previous' }
+};
+
+app.post('/api/spotify/player/:action', async (req, res) => {
+  const action = SPOTIFY_ACTIONS[req.params.action];
+  if (!action) return res.status(404).json({ error: 'Unknown action' });
+  if (!spotifyConfigured()) return res.status(400).json({ error: 'Spotify not configured' });
+  try {
+    const r = await spotifyApi(action.path, { method: action.method });
+    cache.spotify.timestamp = 0; // show the new state on the next poll
+    if (r.ok) return res.json({ ok: true });
+    if (r.status === 403) return res.status(403).json({ error: 'premium' });
+    if (r.status === 404) return res.status(409).json({ error: 'no-device' });
+    res.status(502).json({ error: `Spotify HTTP ${r.status}` });
+  } catch (error) {
+    console.error('Spotify control error:', error.message);
+    res.status(502).json({ error: 'Spotify unreachable' });
   }
 });
 

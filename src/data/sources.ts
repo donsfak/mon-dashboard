@@ -1,7 +1,7 @@
 import { usePolling, resolveApiUrl } from '../lib/api';
 import type {
   DockerContainer, SystemResources, SystemStatus, TailscaleDevice, Weather, GmailInbox,
-  JellyfinItem, SeerrMedia, SeerrRequest, ServiceUpdates, QbtStats, PingData
+  JellyfinItem, SeerrMedia, SeerrRequest, ServiceUpdates, QbtStats, PingData, SpotifyState
 } from '../types';
 
 const toMovies = (raw: unknown) =>
@@ -22,6 +22,7 @@ export function useSources() {
     updates:       usePolling<ServiceUpdates>('/services/updates', 300_000, { delay: 1200 }),
     qbittorrent:   usePolling<QbtStats>('/qbittorrent/stats', 10_000),
     ping:          usePolling<PingData>('/network/orange-ping', 30_000),
+    spotify:       usePolling<SpotifyState>('/spotify/now-playing', 10_000, { delay: 300 }),
   };
 }
 

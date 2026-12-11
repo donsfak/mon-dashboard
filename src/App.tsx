@@ -14,6 +14,8 @@ import { CalendarTile } from './components/widgets/CalendarTile';
 import { ContinueWatching, RecentlyAdded, RecentRequests } from './components/widgets/MediaRails';
 import { ServicesGrid } from './components/widgets/ServicesGrid';
 import { DockerTile, PlatformTile, TailscaleTile } from './components/widgets/InfraTiles';
+import { NowPlayingTile, RecentTracksTile } from './components/widgets/MusicTiles';
+import { ToolsGrid } from './components/widgets/ToolsGrid';
 
 // Layout lives here; widgets only know their content and take a className for placement.
 function Dashboard() {
@@ -53,6 +55,13 @@ function Dashboard() {
             </div>
           </Section>
 
+          <Section id="musique" eyebrow="Spotify" title="Musique">
+            <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+              <NowPlayingTile className="xl:col-span-7" />
+              <RecentTracksTile className="xl:col-span-5" />
+            </div>
+          </Section>
+
           <Section
             id="services"
             eyebrow="Stack multimédia"
@@ -60,6 +69,15 @@ function Dashboard() {
             aside={<span className="tabular-nums">{runningServices}/{live.length} actifs</span>}
           >
             <ServicesGrid />
+          </Section>
+
+          <Section
+            id="outils"
+            eyebrow="Au quotidien"
+            title="Outils"
+            aside="S’ouvrent sur le PC serveur"
+          >
+            <ToolsGrid />
           </Section>
 
           <Section id="infra" eyebrow="Serveur · Réseau" title="Infrastructure">

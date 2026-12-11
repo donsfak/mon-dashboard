@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=MEDIAHUB Launcher
+Comment=Ouvre les outils du dashboard MEDIAHUB (liens mediahub://)
+Exec=@BIN@ %u
+Icon=utilities-terminal
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/mediahub;
