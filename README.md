@@ -3,7 +3,7 @@
 Personal media-center and home-server monitoring dashboard, protected by a password and reachable over Tailscale only.
 Built with **React 19 + TypeScript + Vite** on the frontend and **Express 5** on the backend, deployed via Docker Compose.
 
-**Live at** → `http://100.70.128.90:3000` (Tailscale VPN)
+**Live at** → `http://*.*.*.*` (Tailscale VPN)
 
 ---
 
