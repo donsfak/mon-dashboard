@@ -49,6 +49,64 @@ const setCacheData = (key, data) => {
   cache[key].timestamp = Date.now();
 };
 
+// ── Resilience for upstream checks ───────────────────────────────────────────
+// Calls to Real-Debrid, Tailscale or Google over a home connection fail
+// transiently (DNS hiccups, slow first TLS handshake, brief Tailscale rebinds).
+// Retry once, and only report an outage once it has lasted, so tiles don't flap.
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const withRetry = async (fn, { retries = 1, delayMs = 1500, isPermanent = () => false } = {}) => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (attempt >= retries || isPermanent(err)) throw err;
+      await sleep(delayMs);
+    }
+  }
+};
+
+// Reject if a promise takes longer than ms (for clients without a timeout option)
+const withTimeout = (promise, ms) => Promise.race([
+  promise,
+  sleep(ms).then(() => { throw Object.assign(new Error(`timed out after ${ms} ms`), { name: 'TimeoutError' }); })
+]);
+
+// GET with timeout; 5xx / 429 count as transient failures (thrown, so retried)
+const probe = (url, headers, timeoutMs = 10000) => withRetry(async () => {
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+  if (r.status >= 500 || r.status === 429) throw new Error(`HTTP ${r.status}`);
+  return r;
+});
+
+// A service is reported down only after DOWN_AFTER_MS without a successful
+// check; a rejected key is reported at once since it never fixes itself.
+const DOWN_AFTER_MS = 3 * 60 * 1000;
+const SERVER_STARTED_AT = Date.now();
+const lastHealthy = new Map();
+
+const settleHealth = (key, { ok, authError = false, reason }) => {
+  if (ok) {
+    lastHealthy.set(key, Date.now());
+    return { active: true, configured: true };
+  }
+  if (authError) return { active: false, configured: true, reason: 'auth' };
+  console.warn(`⚠️  ${key} check failed: ${reason}`);
+  const since = lastHealthy.get(key) ?? SERVER_STARTED_AT;
+  return Date.now() - since < DOWN_AFTER_MS
+    ? { active: true, configured: true, degraded: true }
+    : { active: false, configured: true, reason: 'unreachable' };
+};
+
+const checkUpstream = async (key, url, headers) => {
+  try {
+    const r = await probe(url, headers);
+    return settleHealth(key, { ok: r.ok, authError: r.status === 401 || r.status === 403, reason: `HTTP ${r.status}` });
+  } catch (err) {
+    return settleHealth(key, { ok: false, reason: err.name === 'TimeoutError' ? 'timeout' : (err.cause?.code || err.message) });
+  }
+};
+
 // ── Network allowlist — first, so blocked clients get nothing else ────────────
 app.use(ipAllowlist());
 
@@ -272,10 +330,7 @@ app.get('/api/tailscale/devices', async (req, res) => {
     }
 
     const authHeader = 'Basic ' + Buffer.from(apiKey + ':').toString('base64');
-    const response = await fetch(`https://api.tailscale.com/api/v2/tailnet/${tailnet}/devices`, {
-      headers: { 'Authorization': authHeader },
-      signal: AbortSignal.timeout(8000)
-    });
+    const response = await probe(`https://api.tailscale.com/api/v2/tailnet/${tailnet}/devices`, { 'Authorization': authHeader });
     if (!response.ok) {
       const errorText = await response.text();
       console.error(`❌ Erreur Tailscale HTTP ${response.status}:`, errorText);
@@ -298,6 +353,9 @@ app.get('/api/tailscale/devices', async (req, res) => {
     res.json(devices);
   } catch (error) {
     console.error('Tailscale API error:', error.message);
+    // Transient failure: keep showing the last known devices for up to 10 min
+    const last = cache.tailscaleDevices;
+    if (last.data && Date.now() - last.timestamp < 10 * 60 * 1000) return res.json(last.data);
     res.status(502).json({ error: 'Tailscale unreachable' });
   }
 });
@@ -1071,16 +1129,27 @@ const makeGmailClient = (refreshToken) => {
   return google.gmail({ version: 'v1', auth });
 };
 
-// Fetch unread count for a single account.
+// Revoked / expired refresh token: only a new token (scripts/gmail-auth.cjs) fixes it
+const isGmailAuthError = (err) =>
+  err.response?.data?.error === 'invalid_grant' || err.response?.status === 401 || /invalid_grant/.test(err.message);
+
+// Fetch unread count for a single account (one retry on transient errors).
 const fetchUnreadCount = async (gmailClient, email) => {
   try {
-    const response = await gmailClient.users.labels.get({ userId: 'me', id: 'INBOX' });
-    return response.data.messagesUnread ?? 0;
+    return await withRetry(async () => {
+      // googleapis would otherwise wait indefinitely when Google is unreachable
+      const response = await withTimeout(gmailClient.users.labels.get({ userId: 'me', id: 'INBOX' }), 10000);
+      return response.data.messagesUnread ?? 0;
+    }, { isPermanent: isGmailAuthError });
   } catch (err) {
     console.error(`Gmail unread fetch failed for ${email}:`, err.message);
     throw err;
   }
 };
+
+// Last successful count per account, served during network blips
+const GMAIL_STALE_MAX_MS = 30 * 60 * 1000;
+const gmailLastGood = new Map();
 
 app.get('/api/gmail/inboxes', async (req, res) => {
   try {
@@ -1096,13 +1165,22 @@ app.get('/api/gmail/inboxes', async (req, res) => {
     const results = await Promise.all(accounts.map(async ({ email, label, refreshToken }) => {
       const gmailClient = makeGmailClient(refreshToken);
       if (!gmailClient) {
-        return { email, label, count: 0, configured: false };
+        return { email, label, count: 0, configured: false, status: 'expired' };
       }
       try {
         const count = await fetchUnreadCount(gmailClient, email);
-        return { email, label, count, configured: true };
-      } catch (_) {
-        return { email, label, count: 0, configured: false };
+        gmailLastGood.set(email, { count, at: Date.now() });
+        return { email, label, count, configured: true, status: 'ok' };
+      } catch (err) {
+        if (isGmailAuthError(err)) {
+          return { email, label, count: 0, configured: false, status: 'expired' };
+        }
+        // Network blip: keep the last known count rather than "disconnected"
+        const last = gmailLastGood.get(email);
+        if (last && Date.now() - last.at < GMAIL_STALE_MAX_MS) {
+          return { email, label, count: last.count, configured: true, status: 'ok', stale: true };
+        }
+        return { email, label, count: last?.count ?? 0, configured: true, status: 'unreachable' };
       }
     }));
 
@@ -1134,39 +1212,24 @@ app.get('/api/system/status', async (req, res) => {
     results.docker = { active: false, running: 0, total: 0 };
   }
 
-  // Tailscale — ping the Cloud API
-  const tsKey    = process.env.TAILSCALE_API_KEY;
+  // Tailscale Cloud API and Real-Debrid /user, in parallel, each with retry +
+  // grace period (see settleHealth) so a single slow request doesn't flag an outage
+  const tsKey     = process.env.TAILSCALE_API_KEY;
   const tsTailnet = process.env.TAILSCALE_TAILNET;
-  if (tsKey && tsTailnet) {
-    try {
-      const authHeader = 'Basic ' + Buffer.from(tsKey + ':').toString('base64');
-      const r = await fetch(`https://api.tailscale.com/api/v2/tailnet/${tsTailnet}/devices`, {
-        headers: { Authorization: authHeader },
-        signal: AbortSignal.timeout(6000)
-      });
-      results.tailscale = { active: r.ok, configured: true };
-    } catch (_) {
-      results.tailscale = { active: false, configured: true };
-    }
-  } else {
-    results.tailscale = { active: false, configured: false };
-  }
+  const rdKey     = process.env.REAL_DEBRID_API_KEY;
+  const notConfigured = { active: false, configured: false };
 
-  // Real-Debrid — ping /user endpoint if API key is set
-  const rdKey = process.env.REAL_DEBRID_API_KEY;
-  if (rdKey) {
-    try {
-      const r = await fetch('https://api.real-debrid.com/rest/1.0/user', {
-        headers: { Authorization: `Bearer ${rdKey}` },
-        signal: AbortSignal.timeout(6000)
-      });
-      results.realDebrid = { active: r.ok, configured: true };
-    } catch (_) {
-      results.realDebrid = { active: false, configured: true };
-    }
-  } else {
-    results.realDebrid = { active: false, configured: false };
-  }
+  const [tailscale, realDebrid] = await Promise.all([
+    tsKey && tsTailnet
+      ? checkUpstream('Tailscale', `https://api.tailscale.com/api/v2/tailnet/${tsTailnet}/devices`,
+          { Authorization: 'Basic ' + Buffer.from(tsKey + ':').toString('base64') })
+      : notConfigured,
+    rdKey
+      ? checkUpstream('Real-Debrid', 'https://api.real-debrid.com/rest/1.0/user', { Authorization: `Bearer ${rdKey}` })
+      : notConfigured
+  ]);
+  results.tailscale = tailscale;
+  results.realDebrid = realDebrid;
 
   setCacheData('systemStatus', results);
   res.json(results);
