@@ -29,8 +29,17 @@ Everything shown is live data — when a service is unreachable or not configure
 | Recently added | Jellyseerr media with availability badge |
 | Recent requests | Jellyseerr requests with requester, seasons and status |
 
+### Musique
+| Tile | Data source |
+|---|---|
+| Spotify | Now playing (cover, progress, device) with play / pause / previous / next (controls need Premium); the last track when nothing is playing |
+| Écoutes récentes | Recently played tracks |
+
 ### Services
 Jellyfin · Jellyseerr · Radarr · Sonarr · Prowlarr · RDT Client · qBittorrent — health derived from the live Docker state, real update checks (Arr stack + Jellyfin), live qBittorrent transfer stats.
+
+### Outils
+One-click launchers for daily desktop tools — VS Code, Jupyter (activates the `projet_data` conda env, starts the server if needed and opens its home page), PyCharm, IntelliJ IDEA, Android Studio, Obsidian. They open **on the server PC** through the MEDIAHUB launcher (see below); edit the list in `src/config/tools.ts`.
 
 ### Infrastructure
 | Tile | Data source |
@@ -118,6 +127,11 @@ GMAIL_ACCOUNTS=
 GMAIL_OAUTH_CLIENT_ID=
 GMAIL_OAUTH_CLIENT_SECRET=
 
+# ── Spotify ────────────────────────────────────────────────
+SPOTIFY_CLIENT_ID=
+SPOTIFY_CLIENT_SECRET=
+SPOTIFY_REFRESH_TOKEN=            # written by scripts/spotify-auth.cjs
+
 # ── Real-Debrid ────────────────────────────────────────────
 REAL_DEBRID_API_KEY=
 
@@ -135,6 +149,7 @@ A service whose variables are empty simply shows as *non configuré* on the dash
 |---|---|
 | `node scripts/set-password.cjs` | Set or change the dashboard password (hidden prompt, scrypt hash only). Rotates `SESSION_SECRET`, which signs out every session. |
 | `node scripts/gmail-auth.cjs` | Get a Gmail refresh token via a local loopback redirect and write it into `GMAIL_ACCOUNTS`. |
+| `node scripts/spotify-auth.cjs` | Link your Spotify account (loopback redirect) and write `SPOTIFY_REFRESH_TOKEN`. |
 | `bash scripts/logs.sh [live\|security\|proxy\|stats\|export]` | Log viewer — `security` shows blocked IPs and failed logins. Interactive menu without arguments. |
 
 Apply changes to `.env` with `docker compose up -d --force-recreate`.
@@ -194,6 +209,20 @@ Upstream checks are tolerant of a flaky home connection: each call is retried on
 
 ---
 
+## Desktop launcher (Outils)
+
+The dashboard runs in a container and cannot start desktop apps itself. The **Outils** tiles are `mediahub://<tool>` links that the browser hands to a small user-level handler, which only runs the actions listed in `host/launcher/mediahub-open` — nothing from the URL reaches a shell, and no port is opened.
+
+```bash
+bash host/launcher/install.sh      # once, as your user (no sudo)
+```
+
+- First click in the browser: allow *MEDIAHUB Launcher* and tick "always".
+- Jupyter: activates the conda env, reuses a running server or starts one on `127.0.0.1:8888` (never exposed to the network), then opens its home page. Settings in `~/.config/mediahub/launcher.env`: `CONDA_ENV` (default `projet_data`), `JUPYTER_ROOT` (default `~`), `JUPYTER_PORT`, `CONDA_BASE`.
+- Log: `~/.local/state/mediahub/launcher.log`.
+
+---
+
 ## LAN firewall
 
 Docker publishes container ports *past* ufw, so every device on the LAN can reach Portainer, the *arr apps, qBittorrent's WebUI, etc. `host/lan-firewall.sh` hooks Docker's `DOCKER-USER` chain and drops **new connections arriving on the LAN interfaces**, except an allowlist:
@@ -245,7 +274,7 @@ mon-dashboard/
 │       ├── ui/                  # Tile, Gauge, StatusDot, StateMessage, PosterCard
 │       └── widgets/             # One file per tile / section
 ├── scripts/                     # set-password, Gmail OAuth, logs helper
-├── host/                        # LAN firewall for Docker-published ports (systemd)
+├── host/                        # LAN firewall (systemd) + desktop launcher for the Outils tiles
 ├── Dockerfile                   # Multi-stage build (builder + slim runtime)
 ├── docker-compose.yml           # Dashboard + read-only Docker socket proxy
 └── .env.example                 # Full configuration reference

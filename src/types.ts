@@ -108,3 +108,22 @@ export type SpeedResult = {
   isp?: string | null;
   server?: string | null;
 };
+
+export type SpotifyTrack = {
+  id: string;
+  title: string;
+  artists: string;
+  album: string | null;
+  image: string | null;
+  url: string | null;
+  durationMs: number;
+  playedAt?: string; // recently played only
+};
+
+export type SpotifyState = {
+  isPlaying: boolean;
+  progressMs: number;
+  track: SpotifyTrack | null; // null when no device is active
+  device: { name: string; type: string; volume: number | null } | null;
+  recent: SpotifyTrack[];
+};

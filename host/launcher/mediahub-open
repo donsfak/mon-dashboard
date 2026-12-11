@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# MEDIAHUB launcher — handles mediahub:// links clicked in the dashboard and
+# opens a desktop tool on this PC. Only the actions listed in the `case` below
+# can run: nothing from the URL is ever passed to a shell.
+#
+#   mediahub://vscode    VS Code
+#   mediahub://jupyter   activates the conda env, starts Jupyter if needed, opens its home page
+#   mediahub://pycharm | intellij | android-studio | obsidian | spotify
+#
+# Settings: ~/.config/mediahub/launcher.env (CONDA_BASE, CONDA_ENV, JUPYTER_ROOT, JUPYTER_PORT)
+
+set -euo pipefail
+
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/mediahub/launcher.env"
+# shellcheck source=/dev/null
+[ -f "$CONF" ] && . "$CONF"
+CONDA_ENV="${CONDA_ENV:-projet_data}"
+JUPYTER_ROOT="${JUPYTER_ROOT:-$HOME}"
+JUPYTER_PORT="${JUPYTER_PORT:-8888}"
+
+LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/mediahub"
+mkdir -p "$LOG_DIR"
+LOG="$LOG_DIR/launcher.log"
+# Desktop sessions don't always include snap / user bins in PATH
+export PATH="$PATH:/snap/bin:/var/lib/flatpak/exports/bin:$HOME/.local/bin"
+
+log()    { echo "$(date '+%F %T') $*" >> "$LOG"; }
+notify() { command -v notify-send >/dev/null && notify-send -a MEDIAHUB "$@" || true; }
+# Start a program detached from this handler, so it outlives the browser call
+detach() { log "start: $*"; setsid "$@" >> "$LOG" 2>&1 < /dev/null & }
+
+need() {
+  command -v "$1" >/dev/null || { notify "MEDIAHUB" "$1 n'est pas installé"; log "missing: $1"; exit 1; }
+}
+
+# URL of a running Jupyter server of the active env (home page + token), if any
+jupyter_url() {
+  jupyter server list --json 2>/dev/null | python3 -c '
+import json, sys
+for line in sys.stdin:
+    s = json.loads(line)
+    print(s["url"] + "tree" + ("?token=" + s["token"] if s.get("token") else ""))
+    break' || true
+}
+
+# `conda` is a shell function set up by `conda init` in ~/.bashrc, which a desktop
+# handler never reads: find the installation and load the function ourselves
+conda_base() {
+  local d
+  for d in "${CONDA_BASE:-}" "${CONDA_EXE:+$(dirname "$(dirname "$CONDA_EXE")")}" \
+           "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" /opt/conda; do
+    [ -n "$d" ] && [ -f "$d/etc/profile.d/conda.sh" ] && { echo "$d"; return; }
+  done
+}
+
+open_jupyter() {
+  local base url
+  base="$(conda_base)"
+  [ -n "$base" ] || { notify "Jupyter" "Installation conda introuvable (CONDA_BASE)"; log "conda not found"; exit 1; }
+  # shellcheck source=/dev/null
+  . "$base/etc/profile.d/conda.sh"
+  conda activate "$CONDA_ENV" || { notify "Jupyter" "Environnement conda « $CONDA_ENV » introuvable"; exit 1; }
+
+  url="$(jupyter_url)"
+  if [ -z "$url" ]; then
+    notify "Jupyter" "Démarrage dans l'environnement $CONDA_ENV…"
+    # Loopback only: the server is reachable from this PC, never from the network
+    detach jupyter notebook --no-browser --ip=127.0.0.1 --port="$JUPYTER_PORT" \
+      --ServerApp.root_dir="$JUPYTER_ROOT"
+    for _ in $(seq 1 60); do
+      sleep 0.5
+      url="$(jupyter_url)"
+      [ -n "$url" ] && break
+    done
+  fi
+  if [ -z "$url" ]; then
+    notify "Jupyter" "Le serveur n'a pas démarré — voir $LOG"
+    exit 1
+  fi
+  log "open: jupyter home"
+  xdg-open "$url"
+}
+
+# mediahub://jupyter, mediahub://jupyter/, mediahub:jupyter → "jupyter"
+action="${1:-}"
+action="${action#mediahub:}"
+action="${action#//}"
+action="${action%%[/?#]*}"
+log "action: ${action:-<none>}"
+
+case "$action" in
+  vscode)         need code;                       detach code ;;
+  jupyter)        open_jupyter ;;
+  pycharm)        need pycharm-professional;       detach pycharm-professional ;;
+  intellij)       need intellij-idea-ultimate;     detach intellij-idea-ultimate ;;
+  android-studio) need android-studio;             detach android-studio ;;
+  obsidian)       need flatpak;                    detach flatpak run md.obsidian.Obsidian ;;
+  spotify)        need flatpak;                    detach flatpak run com.spotify.Client ;;
+  *)              notify "MEDIAHUB" "Action inconnue : ${action:-vide}"; exit 2 ;;
+esac
