@@ -114,7 +114,8 @@ export type SpotifyTrack = {
   title: string;
   artists: string;
   album: string | null;
-  image: string | null;
+  image: string | null;      // ~300 px
+  imageLarge?: string | null; // 640 px
   url: string | null;
   durationMs: number;
   playedAt?: string; // recently played only

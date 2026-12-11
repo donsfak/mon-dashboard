@@ -1225,15 +1225,20 @@ const spotifyApi = async (path, init = {}) => {
   }));
 };
 
-// Album covers come largest first: take the ~300 px one
-const toSpotifyTrack = (item) => item && {
-  id: item.id,
-  title: item.name,
-  artists: (item.artists || item.show && [item.show] || []).map((a) => a.name).join(', '),
-  album: item.album?.name || item.show?.name || null,
-  image: (item.album?.images || item.images || [])[1]?.url || (item.album?.images || item.images || [])[0]?.url || null,
-  url: item.external_urls?.spotify || null,
-  durationMs: item.duration_ms || 0
+// Album covers come largest first (640, 300, 64 px)
+const toSpotifyTrack = (item) => {
+  if (!item) return null;
+  const images = item.album?.images || item.images || [];
+  return {
+    id: item.id,
+    title: item.name,
+    artists: (item.artists || item.show && [item.show] || []).map((a) => a.name).join(', '),
+    album: item.album?.name || item.show?.name || null,
+    image: images[1]?.url || images[0]?.url || null,   // ~300 px, for thumbnails
+    imageLarge: images[0]?.url || null,                 // 640 px, for full-tile backgrounds
+    url: item.external_urls?.spotify || null,
+    durationMs: item.duration_ms || 0
+  };
 };
 
 app.get('/api/spotify/now-playing', async (req, res) => {

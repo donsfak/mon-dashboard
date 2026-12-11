@@ -100,6 +100,17 @@
     @apply overflow-hidden rounded-[1.75rem] p-5 sm:p-6;
   }
 
+  /* Text laid over a photo: a soft shadow keeps it readable on light areas */
+  .text-on-image {
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.65), 0 0 18px rgb(0 0 0 / 0.55);
+  }
+  /* Muted greys vanish on busy covers: lift secondary text */
+  .text-on-image .eyebrow,
+  .text-on-image .text-slate-400,
+  .text-on-image .text-slate-500 {
+    color: rgb(var(--c-slate-200));
+  }
+
   /* Border painted with an image (set background-image inline), e.g. an album cover */
   .image-border {
     position: absolute;

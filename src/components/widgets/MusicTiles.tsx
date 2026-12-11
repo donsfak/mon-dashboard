@@ -65,18 +65,19 @@ export function NowPlayingTile({ className = '' }: { className?: string }) {
   };
 
   const button = 'grid place-items-center rounded-full transition-colors disabled:opacity-40';
-  const cover = spotify.state === 'ok' ? track?.image ?? null : null;
+  // Full-size cover for the background: the 300 px one looks soft once stretched over the tile
+  const cover = spotify.state === 'ok' ? track?.imageLarge ?? track?.image ?? null : null;
 
   return (
     // Over the cover the dark palette is kept whatever the theme, so text stays readable
-    <Tile className={`flex flex-col ${cover ? 'theme-dark' : ''} ${className}`}>
+    <Tile className={`flex flex-col ${cover ? 'theme-dark text-on-image' : ''} ${className}`}>
       {cover && (
         <>
           {/* The album cover fills the tile… */}
-          <img src={cover} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-[2px] transition-opacity duration-700" />
+          <img src={cover} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
           {/* Darker on the left where the text sits, the cover shows through on the right */}
-          <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/80 via-black/45 to-black/5" />
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 to-transparent" />
+          <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/85 via-black/60 to-black/15" />
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/50 to-transparent" />
           {/* …and paints its border */}
           <div aria-hidden className="image-border" style={{ backgroundImage: `url("${cover}")` }} />
         </>
