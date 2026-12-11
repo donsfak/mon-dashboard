@@ -85,14 +85,21 @@ export function buildAlerts(src: Sources, live: LiveService[]): Alert[] {
     }
   }
 
+  // The backend only reports a service down after 3 min without a response, or at once for a rejected key
   const rd = src.status.data?.realDebrid;
   if (rd?.configured && !rd.active) {
-    alerts.push({ id: 'realdebrid', level: 'error', title: 'Real-Debrid injoignable', detail: 'Clé API refusée ou service hors ligne.' });
+    alerts.push(rd.reason === 'auth'
+      ? { id: 'realdebrid', level: 'error', title: 'Real-Debrid : clé API refusée', detail: 'Mets à jour REAL_DEBRID_API_KEY dans .env.' }
+      : { id: 'realdebrid', level: 'error', title: 'Real-Debrid injoignable', detail: 'Aucune réponse depuis plus de 3 minutes.' });
   }
 
   for (const inbox of src.gmail.data ?? []) {
-    if (!inbox.configured) {
+    // Older backends only send `configured`
+    const status = inbox.status ?? (inbox.configured ? 'ok' : 'expired');
+    if (status === 'expired') {
       alerts.push({ id: `gmail-${inbox.email}`, level: 'warn', title: `Gmail déconnecté : ${inbox.email}`, detail: 'Jeton expiré — relancer scripts/gmail-auth.cjs.' });
+    } else if (status === 'unreachable') {
+      alerts.push({ id: `gmail-${inbox.email}`, level: 'warn', title: 'Gmail injoignable', detail: 'Aucune réponse de Google depuis plus de 30 minutes.' });
     }
   }
 

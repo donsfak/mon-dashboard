@@ -140,7 +140,8 @@ A service whose variables are empty simply shows as *non configuré* on the dash
 Apply changes to `.env` with `docker compose up -d --force-recreate`.
 
 ### Gmail OAuth notes
-- The Google Cloud OAuth app must be in **Testing** mode with your email added as a test user.
+- **Publish the OAuth app** (Google Cloud Console → *Google Auth Platform* → *Audience* → **Publish app**, status *In production*). In *Testing* mode Google expires refresh tokens after **7 days**, which disconnects Gmail every week. For a personal app no verification is needed: Google just shows an "unverified app" warning during authorization — click *Advanced* → *Go to … (unsafe)*.
+- After publishing, run `node scripts/gmail-auth.cjs` once more: tokens issued while in Testing keep their 7-day lifetime. The new token then stays valid unless you revoke access, change your Google password, or leave it unused for 6 months.
 - Use a **Desktop app** OAuth client (loopback redirects work on any port). With a *Web application* client, add `http://127.0.0.1:53682` to its Authorized redirect URIs.
 - Open the printed URL on the server itself — the redirect goes to `127.0.0.1`.
 
@@ -172,6 +173,8 @@ All routes except `/api/health` and `/api/auth/*` require a valid session cookie
 | `GET /api/health` | Health check (public) | — |
 
 Convention: `400` = service not configured, `401` = not signed in, `502`/`500` = upstream unreachable.
+
+Upstream checks are tolerant of a flaky home connection: each call is retried once (10 s timeout per attempt), Tailscale and Real-Debrid are only reported down after **3 minutes** without a successful response (immediately if the API key is rejected), and Gmail keeps showing the last unread count for up to 30 minutes during network blips — an expired token is reported separately.
 
 ---
 

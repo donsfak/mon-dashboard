@@ -46,7 +46,14 @@ export type SeerrRequest = SeerrMedia & {
   seasons: number[];
 };
 
-export type GmailInbox = { email: string; label: string; count: number; configured: boolean };
+export type GmailInbox = {
+  email: string;
+  label: string;
+  count: number;
+  configured: boolean;
+  status?: 'ok' | 'expired' | 'unreachable'; // expired = token revoked, unreachable = network
+  stale?: boolean;                           // count from the last successful fetch
+};
 
 export type Weather = {
   city: string;
@@ -69,7 +76,14 @@ export type SystemResources = {
   uptime?: string | null;
 };
 
-export type SvcStatus = { active: boolean; configured?: boolean; running?: number; total?: number };
+export type SvcStatus = {
+  active: boolean;
+  configured?: boolean;
+  running?: number;
+  total?: number;
+  reason?: 'auth' | 'unreachable'; // why active is false
+  degraded?: boolean;              // recent failed check, still within the grace period
+};
 export type SystemStatus = { docker?: SvcStatus; tailscale?: SvcStatus; realDebrid?: SvcStatus };
 
 export type QbtStats = { active: number; dlSpeed: string; ulSpeed: string; dlRaw: number; ulRaw: number };

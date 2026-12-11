@@ -172,7 +172,11 @@ export function DockerTile({ className = '' }: { className?: string }) {
 
 function StatusRow({ label, status, detail }: { label: string; status?: SvcStatus; detail?: string }) {
   const tone: Tone = !status ? 'idle' : status.configured === false ? 'idle' : status.active ? 'ok' : 'error';
-  const text = !status ? '…' : status.configured === false ? 'Non configuré' : status.active ? 'Opérationnel' : 'Hors ligne';
+  const text = !status ? '…'
+    : status.configured === false ? 'Non configuré'
+    : status.active ? 'Opérationnel'
+    : status.reason === 'auth' ? 'Clé refusée'
+    : 'Hors ligne';
   return (
     <li className="flex items-center justify-between gap-3 py-3">
       <span className="flex items-center gap-2.5 text-sm text-slate-200">
