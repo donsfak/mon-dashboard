@@ -5,7 +5,7 @@ import type { LiveService, ServiceHealth } from '../../data/derive';
 import type { Tone } from '../../lib/format';
 import { fadeUp } from '../ui/motion';
 import { StatusDot } from '../ui/StatusDot';
-import { IconChip } from '../ui/Tile';
+import { LogoBackdrop, LogoChip } from '../ui/AppLogo';
 
 const health: Record<ServiceHealth, { tone: Tone; label: string }> = {
   running: { tone: 'ok',    label: 'Actif' },
@@ -23,10 +23,10 @@ function ServiceTile({ svc, featured }: { svc: LiveService; featured: boolean })
       rel="noreferrer"
       className={`tile tile-interactive group flex flex-col gap-5 ${featured ? 'sm:col-span-2' : ''}`}
     >
-      {featured && <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-violet-500/20 blur-3xl" />}
+      <LogoBackdrop src={svc.logo} large={featured} />
 
       <div className="relative flex items-start justify-between gap-3">
-        <IconChip icon={svc.icon} accent={svc.health === 'stopped' ? 'rose' : featured ? 'violet' : 'cyan'} size="lg" />
+        <LogoChip src={svc.logo} />
         <div className="flex flex-col items-end gap-1.5">
           <span className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs text-slate-300">
             <StatusDot tone={h.tone} pulse={svc.health === 'running'} />

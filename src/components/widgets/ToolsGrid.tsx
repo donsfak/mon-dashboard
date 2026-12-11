@@ -3,7 +3,7 @@ import { ArrowUpRight, MonitorUp } from 'lucide-react';
 import { launcherHref, tools } from '../../config/tools';
 import type { ToolConfig } from '../../config/tools';
 import { fadeUp } from '../ui/motion';
-import { IconChip } from '../ui/Tile';
+import { LogoBackdrop, LogoChip } from '../ui/AppLogo';
 
 function ToolTile({ tool }: { tool: ToolConfig }) {
   return (
@@ -13,10 +13,10 @@ function ToolTile({ tool }: { tool: ToolConfig }) {
       className={`tile tile-interactive group flex flex-col gap-5 ${tool.featured ? 'sm:col-span-2' : ''}`}
       aria-label={`Ouvrir ${tool.title} sur le PC`}
     >
-      {tool.featured && <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-cyan-500/15 blur-3xl" />}
+      <LogoBackdrop src={tool.logo} large={tool.featured} />
 
       <div className="relative flex items-start justify-between gap-3">
-        <IconChip icon={tool.icon} accent={tool.accent} size="lg" />
+        <LogoChip src={tool.logo} />
         <ArrowUpRight className="h-5 w-5 -translate-x-1 translate-y-1 text-violet-300 opacity-0 transition-all group-hover:translate-x-0 group-hover:translate-y-0 group-hover:opacity-100" aria-hidden />
       </div>
 
