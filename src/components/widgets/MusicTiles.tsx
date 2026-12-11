@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Disc3, ExternalLink, ListMusic, Music, Pause, Play, SkipBack, SkipForward, Speaker } from 'lucide-react';
+import { Disc3, ExternalLink, ListMusic, Pause, Play, SkipBack, SkipForward, Speaker } from 'lucide-react';
 import { useDashboard } from '../../data/context';
 import { API_BASE } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useNow } from '../../lib/hooks';
 import type { SpotifyTrack } from '../../types';
 import { EmptyMessage, StateMessage } from '../ui/StateMessage';
+import { LogoChip } from '../ui/AppLogo';
 import { Tile, TileHeader } from '../ui/Tile';
 
 const mmss = (ms: number) => {
@@ -64,21 +65,30 @@ export function NowPlayingTile({ className = '' }: { className?: string }) {
   };
 
   const button = 'grid place-items-center rounded-full transition-colors disabled:opacity-40';
+  const cover = spotify.state === 'ok' ? track?.image ?? null : null;
 
   return (
-    <Tile className={`flex flex-col ${className}`}>
-      {track?.image && (
-        <img src={track.image} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-[0.12] blur-3xl" />
+    // Over the cover the dark palette is kept whatever the theme, so text stays readable
+    <Tile className={`flex flex-col ${cover ? 'theme-dark' : ''} ${className}`}>
+      {cover && (
+        <>
+          {/* The album cover fills the tile… */}
+          <img src={cover} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-[2px] transition-opacity duration-700" />
+          {/* Darker on the left where the text sits, the cover shows through on the right */}
+          <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/80 via-black/45 to-black/5" />
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 to-transparent" />
+          {/* …and paints its border */}
+          <div aria-hidden className="image-border" style={{ backgroundImage: `url("${cover}")` }} />
+        </>
       )}
-      <div className="relative">
-        <TileHeader
-          icon={Music}
-          accent="emerald"
-          title="Spotify"
-          meta={s?.device && (
-            <span className="flex items-center gap-1.5"><Speaker className="h-3.5 w-3.5" aria-hidden />{s.device.name}</span>
-          )}
-        />
+      <div className="relative mb-5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <LogoChip src="/icons/spotify.svg" size="md" />
+          <h3 className="text-base font-semibold text-white">Spotify</h3>
+        </div>
+        {s?.device && (
+          <span className="flex items-center gap-1.5 text-xs text-slate-300"><Speaker className="h-3.5 w-3.5" aria-hidden />{s.device.name}</span>
+        )}
       </div>
 
       {spotify.state !== 'ok' || !s ? (

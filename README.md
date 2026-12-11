@@ -308,4 +308,6 @@ In development, set `DASHBOARD_PASSWORD_HASH` and `ALLOWED_NETWORKS` in `.env` a
 
 ---
 
+App icons in `public/icons/` are the official logos of their respective projects (trademarks of their owners): most come from [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (Apache-2.0), the JetBrains and Android Studio ones from the installed applications. They are served locally, not from a CDN.
+
 **Repository** → [github.com/donsfak/mon-dashboard](https://github.com/donsfak/mon-dashboard)

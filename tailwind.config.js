@@ -48,6 +48,8 @@ export default {
     plugin(({ addBase }) => addBase({
       ':root': { '--c-bg': '5 7 13', '--c-ink': '255 255 255', ...vars((_, s) => s) },
       ':root[data-theme="light"]': { '--c-bg': '241 244 250', '--c-ink': '15 23 42', ...vars(lightShade) },
+      // Dark palette on one element whatever the theme — for content laid over images
+      '.theme-dark': { '--c-ink': '255 255 255', ...vars((_, s) => s) },
     })),
   ],
 }
