@@ -16,6 +16,7 @@ import { ServicesGrid } from './components/widgets/ServicesGrid';
 import { DockerTile, PlatformTile, TailscaleTile } from './components/widgets/InfraTiles';
 import { NowPlayingTile, RecentTracksTile } from './components/widgets/MusicTiles';
 import { ToolsGrid } from './components/widgets/ToolsGrid';
+import { WatchSection } from './components/widgets/WatchSection';
 
 // Layout lives here; widgets only know their content and take a className for placement.
 function Dashboard() {
@@ -78,6 +79,10 @@ function Dashboard() {
             aside="S’ouvrent sur le PC serveur"
           >
             <ToolsGrid />
+          </Section>
+
+          <Section id="veille" eyebrow="Veille technologique" title="Veille">
+            <WatchSection />
           </Section>
 
           <Section id="infra" eyebrow="Serveur · Réseau" title="Infrastructure">

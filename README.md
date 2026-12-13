@@ -38,6 +38,18 @@ Everything shown is live data — when a service is unreachable or not configure
 ### Services
 Jellyfin · Jellyseerr · Radarr · Sonarr · Prowlarr · RDT Client · qBittorrent — health derived from the live Docker state, real update checks (Arr stack + Jellyfin), live qBittorrent transfer stats.
 
+### Veille
+Personal tech watch across 8 themes — Data & IA, DevOps & auto-hébergement, Cloud, Web & JavaScript, Mobile, Sécurité, Blockchain & crypto, Cryptographie.
+
+| Tab | Content |
+|---|---|
+| À la une | Hacker News front page, GitHub repos trending this week, Journal du Hacker, Korben — best of each source, interleaved |
+| Ma stack | Latest **stable** release of the projects you use (React, Vite, Node.js, Python, Docker, VS Code, Flutter, Jellyfin…), flagged *Nouveau* / *Majeure* |
+| One tab per theme | ~25 RSS/Atom feeds (Hugging Face, AWS, Cloudflare, CERT-FR, The Hacker News, CoinDesk, Schneier, IACR ePrint…) + Hugging Face daily papers |
+| À lire plus tard | Saved items |
+
+Mark as read, save for later, or **send to Obsidian** (creates a note in `Veille/` of the `My-Brain` vault). Read/saved state is kept in the `dashboard-data` volume. Sources and themes: `server/watch-config.js`; vault name: `src/config/watch.ts`.
+
 ### Outils
 One-click launchers for daily desktop tools — VS Code, Jupyter (activates the `projet_data` conda env, starts the server if needed and opens its home page), PyCharm, IntelliJ IDEA, Android Studio, Obsidian. They open **on the server PC** through the MEDIAHUB launcher (see below); edit the list in `src/config/tools.ts`.
 
@@ -185,6 +197,9 @@ All routes except `/api/health` and `/api/auth/*` require a valid session cookie
 | `GET /api/gmail/inboxes` | Unread counts via Gmail OAuth | 2 min |
 | `GET /api/qbittorrent/stats` | Active torrents, DL/UL speed | 10 s |
 | `GET /api/weather` | Current weather — OpenWeatherMap | 10 min |
+| `GET /api/watch` | Tech watch: items, stack releases, read/saved state | feeds 15–60 min, releases 6 h |
+| `POST /api/watch/read` · `DELETE /api/watch/read/:id` | Mark items read / unread | — |
+| `POST /api/watch/saved/:id` · `DELETE /api/watch/saved/:id` | Save for later / remove | — |
 | `GET /api/health` | Health check (public) | — |
 
 Convention: `400` = service not configured, `401` = not signed in, `502`/`500` = upstream unreachable.

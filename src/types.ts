@@ -128,3 +128,38 @@ export type SpotifyState = {
   device: { name: string; type: string; volume: number | null } | null;
   recent: SpotifyTrack[];
 };
+
+export type WatchItem = {
+  id: string;
+  title: string;
+  url: string;
+  excerpt?: string;
+  source: string;
+  sourceId: string;
+  kind: 'article' | 'repo' | 'paper';
+  themes: string[];
+  featured?: boolean;        // general news shown in "À la une"
+  publishedAt: string | null;
+  score?: number | null;     // HN points, GitHub stars, HF upvotes
+  comments?: number;
+  commentsUrl?: string;
+  language?: string | null;
+  savedAt?: string;
+};
+
+export type WatchRelease = {
+  name: string;
+  logo: string;
+  version: string;
+  publishedAt: string | null;
+  url: string;
+};
+
+export type WatchData = {
+  themes: { id: string; label: string }[];
+  items: WatchItem[];
+  releases: WatchRelease[];
+  read: string[];
+  saved: WatchItem[];
+  sources: { id: string; label: string; ok: boolean; fetchedAt: string | null }[];
+};
