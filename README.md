@@ -48,7 +48,7 @@ Personal tech watch across 8 themes — Data & IA, DevOps & auto-hébergement, C
 | One tab per theme | ~25 RSS/Atom feeds (Hugging Face, AWS, Cloudflare, CERT-FR, The Hacker News, CoinDesk, Schneier, IACR ePrint…) + Hugging Face daily papers |
 | À lire plus tard | Saved items |
 
-Mark as read, save for later, or **send to Obsidian** (creates a note in `Veille/` of the `My-Brain` vault). Read/saved state is kept in the `dashboard-data` volume. Sources and themes: `server/watch-config.js`; vault name: `src/config/watch.ts`.
+Mark as read, save for later, or **send to Obsidian** (creates a note in `60-Veille/<section>/` of the `My-Brain` vault — the open tab's theme, else the item's). Read/saved state is kept in the `dashboard-data` volume. Sources and themes: `server/watch-config.js`; vault name: `src/config/watch.ts`.
 
 ### Outils
 One-click launchers for daily desktop tools — VS Code, Jupyter (activates the `projet_data` conda env, starts the server if needed and opens its home page), PyCharm, IntelliJ IDEA, Android Studio, Obsidian. They open **on the server PC** through the MEDIAHUB launcher (see below); edit the list in `src/config/tools.ts`.
