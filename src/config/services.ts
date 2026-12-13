@@ -18,5 +18,5 @@ export const services: ServiceConfig[] = [
   { title: "Sonarr",      description: "Séries",            logo: '/icons/sonarr.svg', href: `http://${systemData.ip}:8989`, container: "sonarr",      updateKey: "sonarr" },
   { title: "Prowlarr",    description: "Indexeurs",         logo: '/icons/prowlarr.svg', href: `http://${systemData.ip}:9696`, container: "prowlarr",    updateKey: "prowlarr" },
   { title: "RDT Client",  description: "Real-Debrid",       logo: '/icons/rdt-client.svg', href: `http://${systemData.ip}:6500`, container: "rdtclient" },
-  { title: "qBittorrent", description: "Torrents",          logo: '/icons/qbittorrent.svg', href: `http://0.0.0.0:8090`,          container: "qbittorrent" },
+  { title: "qBittorrent", description: "Torrents",          logo: '/icons/qbittorrent.svg', href: `http://${systemData.ip}:8090`, container: "qbittorrent" },
 ];

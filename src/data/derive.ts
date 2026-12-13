@@ -71,7 +71,7 @@ const LEVEL_ORDER: Record<AlertLevel, number> = { error: 0, warn: 1, info: 2 };
 export function buildAlerts(src: Sources, live: LiveService[]): Alert[] {
   // If the dashboard API itself is down, every source fails — report that once
   if (src.status.state === 'error' && src.resources.state === 'error' && src.docker.state === 'error') {
-    return [{ id: 'api', level: 'error', title: 'API du dashboard injoignable', detail: 'Le serveur Express (port 3001) ne répond pas.' }];
+    return [{ id: 'api', level: 'error', title: 'API du dashboard injoignable', detail: 'Le serveur Express ne répond pas.' }];
   }
 
   const alerts: Alert[] = [];

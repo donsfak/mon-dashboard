@@ -43,9 +43,13 @@ RUN apk add --no-cache \
     tini \
     bind-tools
 
-# Install official Ookla Speedtest CLI (accurate — same engine as speedtest.net)
+# Install official Ookla Speedtest CLI (accurate — same engine as speedtest.net).
+# Ookla publishes no checksum: this pins the archive the image was built from
+# (2026-12), so a tampered or swapped download fails the build.
+ARG SPEEDTEST_SHA256=5690596c54ff9bed63fa3732f818a05dbc2db19ad36ed68f21ca5f64d5cfeeb7
 RUN curl -fsSL "https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-linux-x86_64.tgz" \
       -o /tmp/speedtest.tgz && \
+    echo "$SPEEDTEST_SHA256  /tmp/speedtest.tgz" | sha256sum -c - && \
     tar -xzf /tmp/speedtest.tgz -C /usr/local/bin speedtest && \
     rm /tmp/speedtest.tgz && \
     chmod +x /usr/local/bin/speedtest
