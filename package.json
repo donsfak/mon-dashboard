@@ -8,6 +8,7 @@
     "dev": "concurrently \"vite\" \"API_PORT=3001 node api.js\"",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "test": "node --test server/",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -317,6 +317,7 @@ npm install
 npm run dev        # Vite (:5173, proxies /api) + API server (:3001)
 npm run build      # TypeScript check + Vite production build
 npm run lint       # ESLint
+npm test           # Server tests (node:test)
 ```
 
 In development, set `DASHBOARD_PASSWORD_HASH` and `ALLOWED_NETWORKS` in `.env` as in production (the dev API reads `.env` directly).
