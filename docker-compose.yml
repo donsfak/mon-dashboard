@@ -128,6 +128,9 @@ services:
       SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
       SPOTIFY_REFRESH_TOKEN: ${SPOTIFY_REFRESH_TOKEN:-}
 
+      # Veille: optional GitHub token (no scope needed) — 5000 API calls/h instead of 60
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+
       # Weather (OpenWeatherMap)
       OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
       WEATHER_CITY: ${WEATHER_CITY:-}

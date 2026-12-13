@@ -1,4 +1,4 @@
-import { Boxes, Clapperboard, LayoutDashboard, LayoutGrid, Layers, LogOut, Music, Server, ShieldCheck, Wrench } from 'lucide-react';
+import { Boxes, Clapperboard, LayoutDashboard, LayoutGrid, Layers, LogOut, Music, Newspaper, Server, ShieldCheck, Wrench } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuth } from '../../auth/context';
 import { systemData } from '../../config/services';
@@ -15,6 +15,7 @@ const NAV: { id: string; label: string; icon: LucideIcon }[] = [
   { id: 'musique', label: 'Musique', icon: Music },
   { id: 'services', label: 'Services', icon: Layers },
   { id: 'outils', label: 'Outils', icon: Wrench },
+  { id: 'veille', label: 'Veille', icon: Newspaper },
   { id: 'infra', label: 'Infrastructure', icon: Server },
 ];
 

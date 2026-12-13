@@ -12,6 +12,7 @@ import { fileURLToPath } from 'url';
 import os from 'os';
 import { google } from 'googleapis';
 import { ipAllowlist, authRoutes, requireAuth, sameOriginOnly } from './server/security.js';
+import { watchRoutes } from './server/watch.js';
 
 const app = express();
 // execFile never goes through a shell, so values from config can't inject commands
@@ -19,6 +20,8 @@ const execFileAsync = promisify(execFile);
 // Uses DOCKER_HOST (tcp://docker-proxy:2375, read-only proxy) when set, else the local socket
 const docker = new Docker();
 const DIST_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
+// Writable state (Docker volume): tech-watch read / saved marks
+const DATA_DIR = process.env.DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), 'data');
 
 // Cache for reducing repeated API calls
 const cache = {
@@ -1300,6 +1303,9 @@ app.post('/api/spotify/player/:action', async (req, res) => {
     res.status(502).json({ error: 'Spotify unreachable' });
   }
 });
+
+// ============= TECH WATCH (Veille) =============
+watchRoutes(app, { dataDir: DATA_DIR });
 
 // ============= SYSTEM STATUS =============
 // Checks active state of Docker, Tailscale and Real-Debrid

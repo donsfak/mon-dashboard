@@ -1,0 +1,349 @@
+// Tech watch ("Veille") — aggregates RSS/Atom feeds, Hacker News, GitHub
+// trending, Hugging Face daily papers and the latest releases of the stack.
+//
+// Every source is fetched on its own schedule, in the background, and keeps
+// its last good items when it fails, so one broken feed never empties the page.
+// Read / saved state lives in DATA_DIR/watch-state.json (Docker volume).
+
+import crypto from 'crypto';
+import path from 'path';
+import { readFile, writeFile, rename } from 'fs/promises';
+import { XMLParser } from 'fast-xml-parser';
+import { THEMES, FEEDS, THEME_KEYWORDS, STACK } from './watch-config.js';
+
+const UA = 'mediahub-dashboard/1.0 (personal tech watch)';
+const MIN = 60 * 1000;
+const RETRY_AFTER_FAILURE = 5 * MIN;
+const PER_SOURCE = 20;   // items kept per source
+const PER_THEME = 40;    // items sent per theme
+const MIN_PER_SOURCE = 6; // …of which at least this many from every source of the theme
+const ID = /^[a-f0-9]{16}$/;
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+const xml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', textNodeName: '#text' });
+
+const idOf = (url) => crypto.createHash('sha1').update(url).digest('hex').slice(0, 16);
+const text = (v) => (v == null ? '' : typeof v === 'object' ? String(v['#text'] ?? '') : String(v));
+const decode = (s) => s
+  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+  .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+  .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' })[e]);
+// Decode first: some feeds escape their HTML (&lt;p&gt;), which must become tags to be stripped
+const stripHtml = (s) => decode(decode(String(s)).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+const excerpt = (s, max = 220) => {
+  const t = stripHtml(s || '');
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+};
+const toIso = (d) => {
+  const t = d ? new Date(d) : null;
+  return t && !Number.isNaN(t.getTime()) ? t.toISOString() : null;
+};
+const classify = (s) => Object.entries(THEME_KEYWORDS).filter(([, re]) => re.test(s)).map(([id]) => id);
+const item = (o) => ({ id: idOf(o.url), ...o });
+
+const ghHeaders = () => ({
+  Accept: 'application/vnd.github+json',
+  ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {})
+});
+
+const get = async (url, headers = {}) => {
+  const r = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(12000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r;
+};
+const getJson = async (url, headers) => (await get(url, headers)).json();
+
+// RSS 2.0, Atom and RDF → { title, url, date, summary }
+const parseFeed = (body) => {
+  const doc = xml.parse(body);
+  const entries = [].concat(doc.rss?.channel?.item ?? doc.feed?.entry ?? doc['rdf:RDF']?.item ?? []);
+  return entries.map((e) => {
+    const links = [].concat(e.link ?? []);
+    const link = links.map((l) => (typeof l === 'string' ? l : l.rel && l.rel !== 'alternate' ? '' : l.href || text(l))).find(Boolean)
+      || text(e.guid);
+    return {
+      title: stripHtml(text(e.title)),
+      url: String(link || '').trim(),
+      date: text(e.pubDate || e.published || e.updated || e['dc:date']),
+      summary: text(e.description || e.summary || e.content || e['content:encoded'])
+    };
+  }).filter((e) => e.title && /^https?:\/\//.test(e.url));
+};
+
+// ── Sources ──────────────────────────────────────────────────────────────────
+
+const feedSource = (f) => ({
+  id: f.id,
+  label: f.label,
+  ttl: 30 * MIN,
+  fetch: async () => parseFeed(await (await get(f.url)).text()).slice(0, PER_SOURCE).map((e) => item({
+    url: e.url,
+    title: e.title,
+    excerpt: excerpt(e.summary),
+    source: f.label,
+    sourceId: f.id,
+    kind: 'article',
+    themes: f.theme ? [f.theme] : classify(`${e.title} ${stripHtml(e.summary)}`),
+    featured: !f.theme,
+    publishedAt: toIso(e.date)
+  }))
+});
+
+const hackerNews = {
+  id: 'hn',
+  label: 'Hacker News',
+  ttl: 15 * MIN,
+  fetch: async () => {
+    const d = await getJson('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=30');
+    return d.hits.filter((h) => h.title).map((h) => {
+      const discussion = `https://news.ycombinator.com/item?id=${h.objectID}`;
+      return item({
+        url: h.url || discussion,
+        title: h.title,
+        source: 'Hacker News',
+        sourceId: 'hn',
+        kind: 'article',
+        themes: classify(`${h.title} ${h.url || ''}`),
+        featured: true,
+        publishedAt: toIso(h.created_at),
+        score: h.points,
+        comments: h.num_comments,
+        commentsUrl: discussion
+      });
+    });
+  }
+};
+
+// "Trending": repositories created this week with the most stars
+const githubTrending = {
+  id: 'github',
+  label: 'GitHub',
+  ttl: 3 * 60 * MIN,
+  fetch: async () => {
+    const since = new Date(Date.now() - 7 * 24 * 60 * MIN).toISOString().slice(0, 10);
+    const d = await getJson(`https://api.github.com/search/repositories?q=created:>${since}&sort=stars&order=desc&per_page=${PER_SOURCE}`, ghHeaders());
+    return d.items.map((r) => item({
+      url: r.html_url,
+      title: r.full_name,
+      excerpt: excerpt(r.description || '', 180),
+      source: 'GitHub',
+      sourceId: 'github',
+      kind: 'repo',
+      themes: classify(`${r.full_name} ${r.description || ''} ${(r.topics || []).join(' ')}`),
+      featured: true,
+      publishedAt: toIso(r.created_at),
+      score: r.stargazers_count,
+      language: r.language || null
+    }));
+  }
+};
+
+const hfPapers = {
+  id: 'hf-papers',
+  label: 'Hugging Face Papers',
+  ttl: 60 * MIN,
+  fetch: async () => {
+    const d = await getJson(`https://huggingface.co/api/daily_papers?limit=${PER_SOURCE}`);
+    return d.filter((p) => p.paper?.id).map((p) => item({
+      url: `https://huggingface.co/papers/${p.paper.id}`,
+      title: stripHtml(p.paper.title || p.title || ''),
+      excerpt: excerpt(p.paper.summary || ''),
+      source: 'Hugging Face Papers',
+      sourceId: 'hf-papers',
+      kind: 'paper',
+      themes: ['data-ia'],
+      publishedAt: toIso(p.publishedAt || p.paper.publishedAt),
+      score: p.paper.upvotes ?? null
+    })).filter((p) => p.title);
+  }
+};
+
+const SOURCES = [hackerNews, githubTrending, hfPapers, ...FEEDS.map(feedSource)];
+
+// ── Stack releases ───────────────────────────────────────────────────────────
+
+const RELEASES_TTL = 6 * 60 * MIN;
+const UNSTABLE = /(alpha|beta|rc|pre|nightly|canary|dev|insider)/i;
+const DEFAULT_TAG = /^v?\d/;
+const cleanVersion = (tag) => String(tag).replace(/^[^\d]*/, '');
+const semverParts = (v) => cleanVersion(v).split(/[.+-]/).map((n) => parseInt(n, 10) || 0);
+const newerFirst = (a, b) => {
+  const [x, y] = [semverParts(a), semverParts(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((y[i] ?? 0) !== (x[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+  return 0;
+};
+
+const latestRelease = async (p) => {
+  if (p.github) {
+    const list = await getJson(`https://api.github.com/repos/${p.github}/releases?per_page=20`, ghHeaders());
+    // Projects such as Node.js publish several lines at once: highest stable version wins
+    const stable = list
+      .filter((r) => !r.draft && !r.prerelease && (p.tag || DEFAULT_TAG).test(r.tag_name) && !UNSTABLE.test(`${r.tag_name} ${r.name || ''}`))
+      .sort((a, b) => newerFirst(a.tag_name, b.tag_name));
+    const r = stable[0];
+    if (!r) throw new Error('no stable release');
+    return { version: cleanVersion(r.tag_name), publishedAt: r.published_at, url: r.html_url };
+  }
+  if (p.endoflife) {
+    const d = await getJson(`https://endoflife.date/api/v1/products/${p.endoflife}`);
+    const latest = d.result.releases[0].latest;
+    return { version: latest.name, publishedAt: toIso(latest.date), url: latest.link || `https://endoflife.date/${p.endoflife}` };
+  }
+  if (p.flutter) {
+    const d = await getJson('https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json');
+    const r = d.releases.find((x) => x.hash === d.current_release.stable);
+    return { version: r.version, publishedAt: toIso(r.release_date), url: `https://docs.flutter.dev/release/release-notes` };
+  }
+  throw new Error('no release source');
+};
+
+// ── State ────────────────────────────────────────────────────────────────────
+
+export function watchRoutes(app, { dataDir }) {
+  const stateFile = path.join(dataDir, 'watch-state.json');
+  const cache = new Map();                  // source id → { items, ok, fetchedAt, triedAt, error }
+  let releases = { items: [], fetchedAt: 0, triedAt: 0 };
+  // read: id → timestamp. releases is persisted too: GitHub allows 60 unauthenticated
+  // calls per hour, and refetching 17 projects on every container restart burns it
+  let store = { read: {}, saved: [], releases: null };
+  let refreshing = null;
+
+  readFile(stateFile, 'utf8')
+    .then((raw) => {
+      store = { read: {}, saved: [], releases: null, ...JSON.parse(raw) };
+      if (store.releases?.items?.length) releases = { ...store.releases, triedAt: 0 };
+    })
+    .catch(() => { /* first run */ });
+
+  const persist = async () => {
+    // Forget read marks after 120 days so the file stays small
+    const cutoff = Date.now() - 120 * 24 * 60 * MIN;
+    for (const [id, at] of Object.entries(store.read)) if (at < cutoff) delete store.read[id];
+    const tmp = `${stateFile}.tmp`;
+    await writeFile(tmp, JSON.stringify(store));
+    await rename(tmp, stateFile);
+  };
+
+  const isStale = (entry, ttl) => !entry || Date.now() - (entry.ok ? entry.fetchedAt : entry.triedAt) > (entry.ok ? ttl : RETRY_AFTER_FAILURE);
+
+  const refresh = () => {
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+      await Promise.allSettled(SOURCES.filter((s) => isStale(cache.get(s.id), s.ttl)).map(async (s) => {
+        try {
+          cache.set(s.id, { items: await s.fetch(), ok: true, fetchedAt: Date.now() });
+        } catch (err) {
+          const prev = cache.get(s.id);
+          cache.set(s.id, { items: prev?.items ?? [], ok: false, fetchedAt: prev?.fetchedAt ?? 0, triedAt: Date.now(), error: err.message });
+          console.warn(`⚠️  Veille: ${s.label} — ${err.message}`);
+        }
+      }));
+
+      if (isStale({ ...releases, ok: releases.fetchedAt > 0 }, RELEASES_TTL)) {
+        const results = await Promise.allSettled(STACK.map(latestRelease));
+        const items = STACK.map((p, i) => {
+          const prev = releases.items.find((r) => r.name === p.name);
+          if (results[i].status === 'rejected') {
+            console.warn(`⚠️  Veille: version de ${p.name} — ${results[i].reason?.message}`);
+            return prev ?? null;
+          }
+          return { name: p.name, logo: `/icons/${p.logo}.svg`, ...results[i].value };
+        }).filter(Boolean);
+        // Some projects failed (e.g. GitHub rate limit): try those again in 5 min, not 6 h
+        const failed = results.some((r) => r.status === 'rejected');
+        const fetchedAt = items.length === 0 ? 0 : failed ? Date.now() - RELEASES_TTL + RETRY_AFTER_FAILURE : Date.now();
+        releases = { items, fetchedAt, triedAt: Date.now() };
+        store.releases = { items, fetchedAt };
+        await persist();
+      }
+    })().finally(() => { refreshing = null; });
+    return refreshing;
+  };
+
+  // Warm up shortly after start, then keep every source fresh in the background
+  setTimeout(() => void refresh(), 5000).unref();
+  setInterval(() => void refresh(), 10 * MIN).unref();
+
+  const snapshot = () => {
+    const byId = new Map();
+    for (const s of SOURCES) for (const it of cache.get(s.id)?.items ?? []) if (!byId.has(it.id)) byId.set(it.id, it);
+    const all = [...byId.values()].sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || ''));
+
+    // Every featured item ("À la une"), then per theme: a few from each source so
+    // low-volume feeds (CERT-FR…) aren't drowned by busy ones, topped up by date
+    const keep = new Set(all.filter((i) => i.featured).map((i) => i.id));
+    for (const t of THEMES) {
+      const inTheme = all.filter((i) => i.themes.includes(t.id));
+      const picked = new Set();
+      const perSource = new Map();
+      for (const i of inTheme) {
+        const n = perSource.get(i.sourceId) ?? 0;
+        if (n < MIN_PER_SOURCE) { picked.add(i.id); perSource.set(i.sourceId, n + 1); }
+      }
+      for (const i of inTheme) { if (picked.size >= PER_THEME) break; picked.add(i.id); }
+      picked.forEach((id) => keep.add(id));
+    }
+    return all.filter((i) => keep.has(i.id));
+  };
+
+  app.get('/api/watch', async (req, res) => {
+    try {
+      // Only the very first request waits; afterwards stale sources refresh in the background
+      if (cache.size === 0) await refresh(); else void refresh();
+      const items = snapshot();
+      const visible = new Set([...items.map((i) => i.id), ...store.saved.map((i) => i.id)]);
+      res.json({
+        themes: THEMES,
+        items,
+        releases: releases.items,
+        read: Object.keys(store.read).filter((id) => visible.has(id)),
+        saved: store.saved,
+        sources: SOURCES.map((s) => {
+          const c = cache.get(s.id);
+          return { id: s.id, label: s.label, ok: Boolean(c?.ok), fetchedAt: c?.fetchedAt ? new Date(c.fetchedAt).toISOString() : null };
+        })
+      });
+    } catch (error) {
+      console.error('Watch error:', error.message);
+      res.status(500).json({ error: 'Upstream service error' });
+    }
+  });
+
+  // Mark one or several items as read: { ids: [...] }
+  app.post('/api/watch/read', async (req, res) => {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id) => ID.test(id)).slice(0, 300) : [];
+    if (ids.length === 0) return res.status(400).json({ error: 'No valid ids' });
+    const now = Date.now();
+    ids.forEach((id) => { store.read[id] = now; });
+    await persist();
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/watch/read/:id', async (req, res) => {
+    if (!ID.test(req.params.id)) return res.status(400).json({ error: 'Invalid id' });
+    delete store.read[req.params.id];
+    await persist();
+    res.json({ ok: true });
+  });
+
+  // Save for later: the server stores its own copy of the item (never client data)
+  app.post('/api/watch/saved/:id', async (req, res) => {
+    const { id } = req.params;
+    if (!ID.test(id)) return res.status(400).json({ error: 'Invalid id' });
+    if (!store.saved.some((i) => i.id === id)) {
+      const found = snapshot().find((i) => i.id === id);
+      if (!found) return res.status(404).json({ error: 'Unknown item' });
+      store.saved = [{ ...found, savedAt: new Date().toISOString() }, ...store.saved].slice(0, 300);
+      await persist();
+    }
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/watch/saved/:id', async (req, res) => {
+    if (!ID.test(req.params.id)) return res.status(400).json({ error: 'Invalid id' });
+    store.saved = store.saved.filter((i) => i.id !== req.params.id);
+    await persist();
+    res.json({ ok: true });
+  });
+}
