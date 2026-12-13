@@ -155,7 +155,9 @@ export function authRoutes(app) {
 const PUBLIC_API = new Set(['/api/health', '/api/auth/login', '/api/auth/logout', '/api/auth/session']);
 
 export function requireAuth(req, res, next) {
-  if (!req.path.startsWith('/api/') || PUBLIC_API.has(req.path)) return next();
+  // Express routing ignores case (/API/weather reaches /api/weather): compare the same way
+  const p = req.path.toLowerCase();
+  if (!p.startsWith('/api/') || PUBLIC_API.has(p)) return next();
   if (isValidSession(readCookie(req, COOKIE))) return next();
   res.status(401).json({ error: 'Authentication required' });
 }
