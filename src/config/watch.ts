@@ -2,7 +2,9 @@
 
 // Obsidian vault that receives "Envoyer vers Obsidian" notes
 export const OBSIDIAN_VAULT = 'My-Brain';
-export const OBSIDIAN_FOLDER = 'Veille';
+// One sub-folder per section: 60-Veille/<theme label>/, general news in "À la une"
+export const OBSIDIAN_FOLDER = '60-Veille';
+export const OBSIDIAN_GENERAL_FOLDER = 'À la une';
 
 // Colour of each theme (literal classes so Tailwind keeps them)
 export const THEME_DOT: Record<string, string> = {

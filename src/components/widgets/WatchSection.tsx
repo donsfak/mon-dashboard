@@ -8,7 +8,7 @@ import { useDashboard } from '../../data/context';
 import { API_BASE } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useNow } from '../../lib/hooks';
-import { NEW_RELEASE_DAYS, OBSIDIAN_FOLDER, OBSIDIAN_VAULT, THEME_DOT } from '../../config/watch';
+import { NEW_RELEASE_DAYS, OBSIDIAN_FOLDER, OBSIDIAN_GENERAL_FOLDER, OBSIDIAN_VAULT, THEME_DOT } from '../../config/watch';
 import type { WatchItem, WatchRelease } from '../../types';
 import { fadeUp } from '../ui/motion';
 import { EmptyMessage, StateMessage } from '../ui/StateMessage';
@@ -31,8 +31,8 @@ const interleaveBySource = (items: WatchItem[]) => {
   return out;
 };
 
-// Obsidian URI: creates "Veille/<date> <title>.md" in the vault and opens it
-const obsidianHref = (item: WatchItem) => {
+// Obsidian URI: creates "60-Veille/<section>/<date> <title>.md" in the vault and opens it
+const obsidianHref = (item: WatchItem, section: string) => {
   const date = new Date().toISOString().slice(0, 10);
   const safe = item.title.replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
   const content = [
@@ -48,7 +48,7 @@ const obsidianHref = (item: WatchItem) => {
     '## Notes',
     ''
   ].filter((l) => l !== null).join('\n');
-  const q = new URLSearchParams({ vault: OBSIDIAN_VAULT, file: `${OBSIDIAN_FOLDER}/${date} ${safe}`, content });
+  const q = new URLSearchParams({ vault: OBSIDIAN_VAULT, file: `${OBSIDIAN_FOLDER}/${section}/${date} ${safe}`, content });
   return `obsidian://new?${q.toString().replace(/\+/g, '%20')}`;
 };
 
@@ -91,8 +91,9 @@ function ReleaseTile({ r, now }: { r: WatchRelease; now: number }) {
 
 // ── Articles ─────────────────────────────────────────────────────────────────
 
-function ItemRow({ item, read, saved, onOpen, onToggleRead, onToggleSaved, themeLabel }: {
+function ItemRow({ item, section, read, saved, onOpen, onToggleRead, onToggleSaved, themeLabel }: {
   item: WatchItem;
+  section: string;   // Obsidian sub-folder
   read: boolean;
   saved: boolean;
   onOpen: () => void;
@@ -139,7 +140,7 @@ function ItemRow({ item, read, saved, onOpen, onToggleRead, onToggleSaved, theme
         <button type="button" onClick={onToggleSaved} className={action} aria-label={saved ? 'Retirer de « À lire plus tard »' : 'Lire plus tard'} title={saved ? 'Retirer de « À lire plus tard »' : 'Lire plus tard'}>
           {saved ? <BookmarkCheck className="h-4 w-4 text-amber-300" aria-hidden /> : <Bookmark className="h-4 w-4" aria-hidden />}
         </button>
-        <a href={obsidianHref(item)} className={action} aria-label="Envoyer vers Obsidian" title="Envoyer vers Obsidian">
+        <a href={obsidianHref(item, section)} className={action} aria-label={`Envoyer vers Obsidian (${section})`} title={`Envoyer vers Obsidian — ${section}`}>
           <img src="/icons/obsidian.svg" alt="" className="h-4 w-4" />
         </a>
         <button type="button" onClick={onToggleRead} className={action} aria-label={read ? 'Marquer comme non lu' : 'Marquer comme lu'} title={read ? 'Marquer comme non lu' : 'Marquer comme lu'}>
@@ -183,6 +184,11 @@ export function WatchSection() {
   const visible = (current?.items ?? []).filter((i) => !unreadOnly || !isRead(i.id));
   const unreadCount = (items: WatchItem[]) => items.filter((i) => !isRead(i.id)).length;
   const themeLabel = (id: string) => data?.themes.find((t) => t.id === id)?.label ?? id;
+  // Section an item goes to in Obsidian: the open theme tab, else the item's own theme
+  const sectionOf = (item: WatchItem) => {
+    const theme = data?.themes.some((t) => t.id === current?.id) ? current!.id : item.themes[0];
+    return theme ? themeLabel(theme) : OBSIDIAN_GENERAL_FOLDER;
+  };
 
   const markRead = (ids: string[], value = true) => {
     setReadOverride((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, value])) }));
@@ -273,6 +279,7 @@ export function WatchSection() {
                   <ItemRow
                     key={item.id}
                     item={item}
+                    section={sectionOf(item)}
                     read={isRead(item.id)}
                     saved={isSaved(item.id)}
                     onOpen={() => { if (!isRead(item.id)) markRead([item.id]); }}
