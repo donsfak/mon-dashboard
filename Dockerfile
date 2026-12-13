@@ -1,7 +1,7 @@
 # ============================================
 # STAGE 1: Build Stage (Multi-stage build)
 # ============================================
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 # Install build dependencies
 RUN apk add --no-cache python3 make g++ git
@@ -32,7 +32,7 @@ RUN npm run build
 # ============================================
 # STAGE 2: Production Stage (Minimal runtime)
 # ============================================
-FROM node:20-alpine AS runtime
+FROM node:24-alpine AS runtime
 
 # Install runtime dependencies
 RUN apk add --no-cache \
@@ -40,7 +40,6 @@ RUN apk add --no-cache \
     ca-certificates \
     iputils \
     fping \
-    dumb-init \
     tini \
     bind-tools
 

@@ -209,20 +209,34 @@ export function watchRoutes(app, { dataDir }) {
   let store = { read: {}, saved: [], releases: null };
   let refreshing = null;
 
-  readFile(stateFile, 'utf8')
+  // Every handler waits for this, so nothing is written before the saved state is loaded
+  const loaded = readFile(stateFile, 'utf8')
     .then((raw) => {
       store = { read: {}, saved: [], releases: null, ...JSON.parse(raw) };
       if (store.releases?.items?.length) releases = { ...store.releases, triedAt: 0 };
     })
-    .catch(() => { /* first run */ });
+    .catch(async (err) => {
+      if (err.code === 'ENOENT') return; // first run
+      // Unreadable file: set it aside rather than overwrite the saved items with an empty state
+      const aside = `${stateFile}.corrupt-${Date.now()}`;
+      console.error(`❌ Veille: ${stateFile} unreadable (${err.message}) — moved to ${aside}`);
+      await rename(stateFile, aside).catch(() => {});
+    });
 
-  const persist = async () => {
-    // Forget read marks after 120 days so the file stays small
-    const cutoff = Date.now() - 120 * 24 * 60 * MIN;
-    for (const [id, at] of Object.entries(store.read)) if (at < cutoff) delete store.read[id];
-    const tmp = `${stateFile}.tmp`;
-    await writeFile(tmp, JSON.stringify(store));
-    await rename(tmp, stateFile);
+  // Writes run one at a time: concurrent ones would share the temp file
+  let writing = Promise.resolve();
+  const persist = () => {
+    const write = async () => {
+      await loaded;
+      // Forget read marks after 120 days so the file stays small
+      const cutoff = Date.now() - 120 * 24 * 60 * MIN;
+      for (const [id, at] of Object.entries(store.read)) if (at < cutoff) delete store.read[id];
+      const tmp = `${stateFile}.tmp`;
+      await writeFile(tmp, JSON.stringify(store));
+      await rename(tmp, stateFile);
+    };
+    writing = writing.then(write, write);
+    return writing;
   };
 
   const isStale = (entry, ttl) => !entry || Date.now() - (entry.ok ? entry.fetchedAt : entry.triedAt) > (entry.ok ? ttl : RETRY_AFTER_FAILURE);
@@ -254,16 +268,20 @@ export function watchRoutes(app, { dataDir }) {
         const failed = results.some((r) => r.status === 'rejected');
         const fetchedAt = items.length === 0 ? 0 : failed ? Date.now() - RELEASES_TTL + RETRY_AFTER_FAILURE : Date.now();
         releases = { items, fetchedAt, triedAt: Date.now() };
+        await loaded;
         store.releases = { items, fetchedAt };
-        await persist();
+        // Releases are cached in memory either way: a failed save only costs a refetch after restart
+        await persist().catch((err) => console.error(`❌ Veille: saving state failed — ${err.message}`));
       }
     })().finally(() => { refreshing = null; });
     return refreshing;
   };
 
   // Warm up shortly after start, then keep every source fresh in the background
-  setTimeout(() => void refresh(), 5000).unref();
-  setInterval(() => void refresh(), 10 * MIN).unref();
+  // refresh() never rejects (sources and saving catch their errors), .catch is a last guard
+  const refreshInBackground = () => refresh().catch((err) => console.error(`❌ Veille: refresh failed — ${err.message}`));
+  setTimeout(refreshInBackground, 5000).unref();
+  setInterval(refreshInBackground, 10 * MIN).unref();
 
   const snapshot = () => {
     const byId = new Map();
@@ -290,7 +308,8 @@ export function watchRoutes(app, { dataDir }) {
   app.get('/api/watch', async (req, res) => {
     try {
       // Only the very first request waits; afterwards stale sources refresh in the background
-      if (cache.size === 0) await refresh(); else void refresh();
+      await loaded;
+      if (cache.size === 0) await refresh(); else void refreshInBackground();
       const items = snapshot();
       const visible = new Set([...items.map((i) => i.id), ...store.saved.map((i) => i.id)]);
       res.json({
@@ -314,6 +333,7 @@ export function watchRoutes(app, { dataDir }) {
   app.post('/api/watch/read', async (req, res) => {
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id) => ID.test(id)).slice(0, 300) : [];
     if (ids.length === 0) return res.status(400).json({ error: 'No valid ids' });
+    await loaded;
     const now = Date.now();
     ids.forEach((id) => { store.read[id] = now; });
     await persist();
@@ -322,6 +342,7 @@ export function watchRoutes(app, { dataDir }) {
 
   app.delete('/api/watch/read/:id', async (req, res) => {
     if (!ID.test(req.params.id)) return res.status(400).json({ error: 'Invalid id' });
+    await loaded;
     delete store.read[req.params.id];
     await persist();
     res.json({ ok: true });
@@ -331,6 +352,7 @@ export function watchRoutes(app, { dataDir }) {
   app.post('/api/watch/saved/:id', async (req, res) => {
     const { id } = req.params;
     if (!ID.test(id)) return res.status(400).json({ error: 'Invalid id' });
+    await loaded;
     if (!store.saved.some((i) => i.id === id)) {
       const found = snapshot().find((i) => i.id === id);
       if (!found) return res.status(404).json({ error: 'Unknown item' });
@@ -342,6 +364,7 @@ export function watchRoutes(app, { dataDir }) {
 
   app.delete('/api/watch/saved/:id', async (req, res) => {
     if (!ID.test(req.params.id)) return res.status(400).json({ error: 'Invalid id' });
+    await loaded;
     store.saved = store.saved.filter((i) => i.id !== req.params.id);
     await persist();
     res.json({ ok: true });

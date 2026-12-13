@@ -13,6 +13,7 @@ import os from 'os';
 import { google } from 'googleapis';
 import { ipAllowlist, authRoutes, requireAuth, sameOriginOnly } from './server/security.js';
 import { watchRoutes } from './server/watch.js';
+import { requestTimeout } from './server/timeout.js';
 
 const app = express();
 // execFile never goes through a shell, so values from config can't inject commands
@@ -69,6 +70,10 @@ const withRetry = async (fn, { retries = 1, delayMs = 1500, isPermanent = () => 
     }
   }
 };
+
+// fetch with a deadline: a hung upstream must not hold the dashboard request open
+const UPSTREAM_TIMEOUT_MS = 8000;
+const fetchUpstream = (url, init = {}) => fetch(url, { ...init, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
 
 // Reject if a promise takes longer than ms (for clients without a timeout option)
 const withTimeout = (promise, ms) => Promise.race([
@@ -148,10 +153,8 @@ app.use('/api/', rateLimit({
 }));
 
 // ── Request timeout (prevent hung connections) ────────────────────────────────
-app.use((req, res, next) => {
-  res.setTimeout(30000, () => res.status(408).json({ error: 'Request timeout' }));
-  next();
-});
+// The speedtest CLI alone may take up to 90 s (its own execFile timeout)
+app.use(requestTimeout(30000, { '/api/network/orange-speed-test': 120000 }));
 
 app.use(express.json({ limit: '10kb' })); // Limit body size
 
@@ -384,7 +387,7 @@ app.get('/api/jellyfin/movies', async (req, res) => {
     }
 
     const fetchJson = async (url) => {
-      const response = await fetch(url, { method: 'GET' });
+      const response = await fetchUpstream(url);
       if (!response.ok) {
         const errorText = await response.text();
         throw new Error(`Jellyfin API Error ${response.status}: ${errorText}`);
@@ -515,7 +518,7 @@ const jellyseerRequest = async (path) => {
   if (!url || !apiKey) {
     return null;
   }
-  const response = await fetch(`${url.replace(/\/$/, '')}${path}`, {
+  const response = await fetchUpstream(`${url.replace(/\/$/, '')}${path}`, {
     headers: { 'X-Api-Key': apiKey }
   });
   if (!response.ok) {
@@ -697,7 +700,7 @@ app.get('/api/services/updates', async (req, res) => {
       if (!url || !apiKey) return null;
       for (const endpoint of ['api/v3/update', 'api/v1/update']) {
         try {
-          const response = await fetch(`${url.replace(/\/$/, '')}/${endpoint}`, {
+          const response = await fetchUpstream(`${url.replace(/\/$/, '')}/${endpoint}`, {
             headers: { 'X-Api-Key': apiKey }
           });
           if (!response.ok) continue;
@@ -716,10 +719,10 @@ app.get('/api/services/updates', async (req, res) => {
       if (!url || !apiKey) return null;
       try {
         const [infoRes, ghRes] = await Promise.all([
-          fetch(`${url.replace(/\/$/, '')}/System/Info`, {
+          fetchUpstream(`${url.replace(/\/$/, '')}/System/Info`, {
             headers: { Authorization: `MediaBrowser Token="${apiKey}"` }
           }),
-          fetch('https://api.github.com/repos/jellyfin/jellyfin/releases/latest', {
+          fetchUpstream('https://api.github.com/repos/jellyfin/jellyfin/releases/latest', {
             headers: { Accept: 'application/vnd.github+json' }
           })
         ]);
@@ -744,12 +747,9 @@ app.get('/api/services/updates', async (req, res) => {
       return fetchArrUpdateStatus(service);
     };
 
-    const results = {};
-    for (const svc of services) {
-      results[svc.key] = {
-        updateAvailable: await fetchUpdateStatus(svc)
-      };
-    }
+    // In parallel: one slow service must not add up to the others' time
+    const statuses = await Promise.all(services.map(fetchUpdateStatus));
+    const results = Object.fromEntries(services.map((svc, i) => [svc.key, { updateAvailable: statuses[i] }]));
 
     setCacheData('serviceUpdates', results);
     res.json(results);
@@ -903,7 +903,7 @@ const qbtLogin = async () => {
   if (!url || !username || !password) return null;
   if (Date.now() < qbtLoginBlockedUntil) return null;
 
-  const res = await fetch(`${url}/api/v2/auth/login`, {
+  const res = await fetchUpstream(`${url}/api/v2/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: `username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`
@@ -923,13 +923,13 @@ const qbtFetch = async (path) => {
   if (!qbtSid) qbtSid = await qbtLogin();
   if (!qbtSid) return null;
 
-  let res = await fetch(`${url}${path}`, { headers: { Cookie: qbtSid } });
+  let res = await fetchUpstream(`${url}${path}`, { headers: { Cookie: qbtSid } });
 
   // Session expired — re-login once (qBittorrent answers 403, or 401 in recent versions)
   if (res.status === 401 || res.status === 403) {
     qbtSid = await qbtLogin();
     if (!qbtSid) return null;
-    res = await fetch(`${url}${path}`, { headers: { Cookie: qbtSid } });
+    res = await fetchUpstream(`${url}${path}`, { headers: { Cookie: qbtSid } });
   }
 
   return res.ok ? res.json() : null;
