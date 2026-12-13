@@ -823,33 +823,10 @@ app.post('/api/network/orange-speed-test', async (req, res) => {
 
     // --accept-license --accept-gdpr required for non-interactive use
     // --format=json gives machine-readable output
-    let stdout;
-    try {
-      ({ stdout } = await execFileAsync(
-        'speedtest', ['--format=json', '--accept-license', '--accept-gdpr'],
-        { timeout: 90000 }
-      ));
-    } catch (e) {
-      // Fallback: try speedtest-cli (Python) if official binary not present
-      console.warn('Official speedtest not found, falling back to speedtest-cli');
-      const fallback = await execFileAsync('speedtest-cli', ['--json'], { timeout: 90000 });
-      stdout = fallback.stdout;
-      const r = JSON.parse(stdout);
-      return res.json({
-        'speedtest': {
-          name: `${r.server?.name || ''} - ${r.server?.sponsor || ''}`.trim(),
-          host: r.server?.host || '',
-          timestamp: r.timestamp || new Date().toISOString(),
-          success: true,
-          latency: Math.round(r.ping || 0),
-          download: Math.round((r.download || 0) / 1_000_000),
-          upload: Math.round((r.upload || 0) / 1_000_000),
-          isp: r.client?.isp || '',
-          method: 'speedtest-cli-fallback'
-        }
-      });
-    }
-
+    const { stdout } = await execFileAsync(
+      'speedtest', ['--format=json', '--accept-license', '--accept-gdpr'],
+      { timeout: 90000 }
+    );
     const r = JSON.parse(stdout);
 
     // Official CLI returns bandwidth in bytes/sec → convert to Mbps

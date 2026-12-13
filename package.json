@@ -4,7 +4,6 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "api": "node --loader ts-node/esm api.js",
     "dev": "concurrently \"vite\" \"API_PORT=3001 node api.js\"",
     "build": "tsc -b && vite build",
     "lint": "eslint .",

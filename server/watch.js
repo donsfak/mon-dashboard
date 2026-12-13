@@ -164,7 +164,9 @@ const SOURCES = [hackerNews, githubTrending, hfPapers, ...FEEDS.map(feedSource)]
 // ── Stack releases ───────────────────────────────────────────────────────────
 
 const RELEASES_TTL = 6 * 60 * MIN;
-const UNSTABLE = /(alpha|beta|rc|pre|nightly|canary|dev|insider)/i;
+// Pre-release markers as whole words ("v2.0.0-rc1", "Beta 3"), so "March" or "DevTools" don't match
+const UNSTABLE = /(?<![a-z])(alpha|beta|rc|pre|preview|next|nightly|canary|dev|insiders?)(?![a-z])/i;
+export const isUnstable = (release) => UNSTABLE.test(`${release.tag_name} ${release.name || ''}`);
 const DEFAULT_TAG = /^v?\d/;
 const cleanVersion = (tag) => String(tag).replace(/^[^\d]*/, '');
 const semverParts = (v) => cleanVersion(v).split(/[.+-]/).map((n) => parseInt(n, 10) || 0);
@@ -179,7 +181,7 @@ const latestRelease = async (p) => {
     const list = await getJson(`https://api.github.com/repos/${p.github}/releases?per_page=20`, ghHeaders());
     // Projects such as Node.js publish several lines at once: highest stable version wins
     const stable = list
-      .filter((r) => !r.draft && !r.prerelease && (p.tag || DEFAULT_TAG).test(r.tag_name) && !UNSTABLE.test(`${r.tag_name} ${r.name || ''}`))
+      .filter((r) => !r.draft && !r.prerelease && (p.tag || DEFAULT_TAG).test(r.tag_name) && !isUnstable(r))
       .sort((a, b) => newerFirst(a.tag_name, b.tag_name));
     const r = stable[0];
     if (!r) throw new Error('no stable release');

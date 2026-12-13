@@ -7,7 +7,7 @@ import { mkdtemp, readFile, readdir, writeFile } from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import express from 'express';
-import { watchRoutes } from './watch.js';
+import { isUnstable, watchRoutes } from './watch.js';
 
 const ids = (n) => Array.from({ length: n }, (_, i) => i.toString(16).padStart(16, '0'));
 
@@ -66,4 +66,13 @@ test('an unreadable state file is set aside, not overwritten', async () => {
   } finally {
     server.close();
   }
+});
+
+test('pre-release markers are matched as words only', () => {
+  const unstable = ['v19.0.0-rc.1', 'v7.0.0-beta.2', 'docker-v28.1.0-rc1', '2.0.0a1 Alpha 1', 'v6.0.0-next.3',
+    '1.150.0-insider', 'v20.0.0-nightly20260101', '19.0.0-canary-abc', 'v3.0.0-pre', 'Preview 2', 'v5.0.0-dev'];
+  const stable = ['v19.1.0', '1.150.0', 'March 2026 (version 1.99)', 'React DevTools 6.1', 'v5.2.1 Express',
+    'Compression fixes', 'v2.0.0 Prettier', 'Source release 3.13.1', 'PyTorch 2.15.0 Release'];
+  for (const tag of unstable) assert.equal(isUnstable({ tag_name: tag }), true, tag);
+  for (const name of stable) assert.equal(isUnstable({ tag_name: 'v1.0.0', name }), false, name);
 });

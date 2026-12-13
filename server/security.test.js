@@ -73,6 +73,11 @@ test('a valid session opens protected routes', async () => {
   assert.equal(res.status, 200);
 });
 
+test('a malformed session cookie is refused, not a server error', async () => {
+  const res = await fetch(`${base}/api/secret`, { headers: { Cookie: 'mh_session=%E0%A4%A' } });
+  assert.equal(res.status, 401);
+});
+
 test('a forged session cookie is refused', async () => {
   const res = await fetch(`${base}/api/secret`, { headers: { Cookie: `mh_session=${Date.now() + 1e9}.forged` } });
   assert.equal(res.status, 401);
