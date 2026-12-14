@@ -178,21 +178,27 @@ test('article route translates English articles, reports progress, keeps French 
   const saved = [
     { id: '1111111111111111', title: 'EN', url: 'https://example.com/en', themes: [] },
     { id: '2222222222222222', title: 'FR', url: 'https://example.com/fr', themes: [] },
-    { id: '3333333333333333', title: 'KO', url: 'https://example.com/ko', themes: [] }
+    { id: '3333333333333333', title: 'KO', url: 'https://example.com/ko', themes: [] },
+    { id: '4444444444444444', title: 'Half', url: 'https://example.com/half', themes: [] },
+    { id: '5555555555555555', title: 'None', url: 'https://example.com/none', themes: [] }
   ];
   await writeFile(path.join(dir, 'watch-state.json'), JSON.stringify({ read: {}, saved }));
   const pages = {
     'https://example.com/en': 'The model is fast and the results are good for this use.',
     'https://example.com/fr': 'Le modèle est rapide et les résultats sont bons pour cet usage.',
-    'https://example.com/ko': 'This one fails to translate and it is shown in English.'
+    'https://example.com/ko': 'This one fails to translate and it is shown in English.',
+    'https://example.com/half': 'The model stops halfway through this one, with the rest in English.',
+    'https://example.com/none': 'The model is down from the start, and nothing gets translated here.'
   };
   let release;
   const gate = new Promise((r) => { release = r; });
   const translate = async (markdown, { onProgress }) => {
-    if (markdown.startsWith('This one')) throw new Error('model down');
+    if (markdown.startsWith('This one')) throw new Error('unexpected bug');
+    if (markdown.includes('halfway')) return { markdown: 'FR partiel', complete: false, translatedLines: 3, error: 'timeout' };
+    if (markdown.includes('down from the start')) return { markdown, complete: false, translatedLines: 0, error: 'ECONNREFUSED' };
     onProgress(1, 2);
     await gate;   // hold the translation so the progress can be read
-    return `FR: ${markdown}`;
+    return { markdown: `FR: ${markdown}`, complete: true, translatedLines: 1, error: null };
   };
   const app = express();
   watchRoutes(app, {
@@ -212,6 +218,10 @@ test('article route translates English articles, reports progress, keeps French 
     assert.equal((await fetch(`${base}/1111111111111111/progress`)).status, 404);
     assert.deepEqual(await (await fetch(`${base}/2222222222222222`)).json(), { markdown: pages['https://example.com/fr'], truncated: false, translated: false });
     assert.deepEqual(await (await fetch(`${base}/3333333333333333`)).json(), { markdown: pages['https://example.com/ko'], truncated: false, translated: false });
+    // Model failed halfway: what was translated is kept, flagged as partial
+    assert.deepEqual(await (await fetch(`${base}/4444444444444444`)).json(), { markdown: 'FR partiel', truncated: false, translated: 'partial' });
+    // Model down from the start: nothing translated, not presented as a translation
+    assert.deepEqual(await (await fetch(`${base}/5555555555555555`)).json(), { markdown: pages['https://example.com/none'], truncated: false, translated: false });
   } finally {
     server.close();
   }

@@ -443,13 +443,17 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
   });
 
   // Whole article in French: translated chunk by chunk by the model (~12 s per 1000
-  // characters locally), unless already French. Untranslated if the model fails.
+  // characters locally), unless already French. If the model fails or the deadline
+  // passes, the part already translated is kept (translated: 'partial') and only cached
+  // 10 min, so a later click tries again.
   const buildArticle = async (item) => {
     const { markdown, truncated } = await readPage(item);
     if (!aiEnabled() || isFrench(markdown)) return { result: { markdown, truncated, translated: false }, complete: true };
     try {
-      const french = await translate(markdown, { onProgress: (done, total) => progress.set(item.id, { done, total }) });
-      return { result: { markdown: french, truncated, translated: true }, complete: true };
+      const out = await translate(markdown, { onProgress: (done, total) => progress.set(item.id, { done, total }) });
+      if (!out.complete) console.warn(`⚠️  Veille: traduction interrompue de ${item.url} — ${out.error} (${out.translatedLines} lignes traduites)`);
+      const translated = out.complete ? true : out.translatedLines > 0 ? 'partial' : false;
+      return { result: { markdown: out.markdown, truncated, translated }, complete: out.complete };
     } catch (err) {
       console.warn(`⚠️  Veille: traduction de ${item.url} — ${err.message}`);
       return { result: { markdown, truncated, translated: false }, complete: false };

@@ -164,7 +164,8 @@ export type WatchSummary = {
 };
 
 // GET /api/watch/article/:id — the whole article as Markdown, in French (cut past ~40k characters)
-export type WatchArticle = { markdown: string; truncated: boolean; translated?: boolean };
+// translated: 'partial' when the model stopped midway (the rest is in the original language)
+export type WatchArticle = { markdown: string; truncated: boolean; translated?: boolean | 'partial' };
 
 export type WatchData = {
   themes: { id: string; label: string }[];
