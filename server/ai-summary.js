@@ -95,6 +95,10 @@ export async function warmUpLocalModel({ baseUrl = process.env.OLLAMA_URL, model
   }
 }
 
+// The model answered, but the answer can't be used (cut off, refused): worth retrying
+// with less text. Any other error from chatText means the model itself failed.
+export class AnswerError extends Error {}
+
 const withoutArraySizes = (schema) => JSON.parse(JSON.stringify(schema, (k, v) => (k === 'minItems' || k === 'maxItems' ? undefined : v)));
 
 // Plain-text answer from the configured model (local first, else Claude), e.g. a translation
@@ -104,7 +108,8 @@ export async function chatText(system, user, {
   fetchImpl = fetch,
   client,
   temperature = 0.2,  // local model only (recent Claude models take no sampling settings)
-  format              // JSON schema the answer must follow (then returned as a JSON string)
+  format,             // JSON schema the answer must follow (then returned as a JSON string)
+  timeoutMs = 180_000 // ~12 s per 1000 characters on the 4 GB card: callers size it
 } = {}) {
   if (baseUrl) {
     const r = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
@@ -114,12 +119,11 @@ export async function chatText(system, user, {
         model, stream: false, think: false, options: { temperature }, ...(format ? { format } : {}),
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }]
       }),
-      // ~12 s per 1000 characters on the 4 GB card
-      signal: AbortSignal.timeout(180_000)
+      signal: AbortSignal.timeout(timeoutMs)
     });
     if (!r.ok) throw new Error(`Ollama HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
     const data = await r.json();
-    if (data.done_reason === 'length') throw new Error('answer cut off (context length)');
+    if (data.done_reason === 'length') throw new AnswerError('answer cut off (context length)');
     return data.message?.content ?? '';
   }
   const response = await (client ?? getClient()).beta.messages.create({
@@ -131,9 +135,9 @@ export async function chatText(system, user, {
     fallbacks: 'default',
     system,
     messages: [{ role: 'user', content: user }]
-  });
-  if (response.stop_reason === 'refusal') throw new Error(`refused (${response.stop_details?.category ?? 'no category'})`);
-  if (response.stop_reason === 'max_tokens') throw new Error('answer cut off (max_tokens)');
+  }, { timeout: timeoutMs });
+  if (response.stop_reason === 'refusal') throw new AnswerError(`refused (${response.stop_details?.category ?? 'no category'})`);
+  if (response.stop_reason === 'max_tokens') throw new AnswerError('answer cut off (max_tokens)');
   return response.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
 }
 

@@ -67,7 +67,9 @@ const summaryBody = (item: WatchItem, extract: WatchSummary | null) => {
 const articleBody = (item: WatchItem, article: WatchArticle | null) =>
   article?.markdown
     ? ['## Article', '',
-       ...(article.translated ? ['> [!info] Traduit automatiquement en français — vérifie les chiffres sur la page d’origine.', ''] : []),
+       ...(article.translated === 'partial'
+         ? ['> [!warning] Traduction partielle — le modèle n’a pas répondu jusqu’au bout, la fin est en version originale.', '']
+         : article.translated ? ['> [!info] Traduit automatiquement en français — vérifie les chiffres sur la page d’origine.', ''] : []),
        article.markdown, '',
        ...(article.truncated ? ['> [!note] Article coupé ici — la suite est sur la page d’origine.', ''] : [])]
     : item.excerpt ? [`> ${item.excerpt}`, ''] : [];
@@ -118,16 +120,19 @@ const articleHref = (item: WatchItem, section: string, article: WatchArticle | n
   return href;
 };
 
-// Fetches /api/watch/<mode>/<id> once per item; null when the page couldn't be read
-function createLoader<T>(mode: NoteMode, timeoutMs: number) {
+// Fetches /api/watch/<mode>/<id> once per item; null when the page couldn't be read.
+// A result that keep() refuses (e.g. a partial translation) is still used for the note
+// being sent, but the next send asks the server again.
+function createLoader<T>(mode: NoteMode, timeoutMs: number, keep: (value: T | null) => boolean = () => true) {
   const requests = new Map<string, Promise<T | null>>();
   const results = new Map<string, T | null>();
+  const kept = (id: string) => results.has(id) && keep(results.get(id) ?? null);
   return {
-    has: (id: string) => results.has(id),
+    has: kept,
     result: (id: string) => results.get(id) ?? null,
     load: (id: string) => {
       let request = requests.get(id);
-      if (!request) {
+      if (!request || (results.has(id) && !kept(id))) {
         request = fetch(`${API_BASE}/watch/${mode}/${id}`, { signal: AbortSignal.timeout(timeoutMs) })
           .then((r) => (r.ok ? r.json() as Promise<T> : null))
           .catch(() => null)   // unreadable page: the note gets the feed excerpt instead
@@ -438,7 +443,7 @@ export function WatchSection() {
   const [loaders] = useState(() => ({
     summary: createLoader<WatchSummary>('summary', 160_000),
     // Translating a long article on the local model takes several minutes
-    article: createLoader<WatchArticle>('article', 20 * 60_000),
+    article: createLoader<WatchArticle>('article', 20 * 60_000, (a) => !a?.incomplete),
   }));
   const loadSummary = (id: string) => loaders.summary.load(id);
   const [obsidianState, setObsidianState] = useState<Record<string, ObsidianState>>({});
