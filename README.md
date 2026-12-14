@@ -48,7 +48,7 @@ Personal tech watch across 8 themes — Data & IA, DevOps & auto-hébergement, C
 | One tab per theme | ~25 RSS/Atom feeds (Hugging Face, AWS, Cloudflare, CERT-FR, The Hacker News, CoinDesk, Schneier, IACR ePrint…) + Hugging Face daily papers |
 | À lire plus tard | Saved items |
 
-Mark as read, save for later, or **send to Obsidian** (creates a note in `60-Veille/<section>/` of the `My-Brain` vault — the open tab's theme, else the item's). Read/saved state is kept in the `dashboard-data` volume. Sources and themes: `server/watch-config.js`; vault name: `src/config/watch.ts`.
+Mark as read, save for later, or **send to Obsidian** (creates a note in `60-Veille/<section>/` of the `My-Brain` vault — the open tab's theme, else the item's). The note includes a **summary**: the server reads the article (Firefox reader-mode engine) and adds its first paragraphs, cover and main images; when the page can't be read (paywall, bot protection) the feed excerpt is used. The article is fetched as soon as the pointer is on the Obsidian icon; if it takes more than 4 s, the icon lights up and a second click sends the note (browsers only open an app right after a click). Only public addresses are fetched: a feed link can't reach the LAN, the host or the Docker proxy. Read/saved state is kept in the `dashboard-data` volume. Sources and themes: `server/watch-config.js`; vault name: `src/config/watch.ts`.
 
 ### Outils
 One-click launchers for daily desktop tools — VS Code, Jupyter (activates the `projet_data` conda env, starts the server if needed and opens its home page), PyCharm, IntelliJ IDEA, Android Studio, Obsidian. They open **on the server PC** through the MEDIAHUB launcher (see below); edit the list in `src/config/tools.ts`.
@@ -200,6 +200,7 @@ All routes except `/api/health` and `/api/auth/*` require a valid session cookie
 | `GET /api/watch` | Tech watch: items, stack releases, read/saved state | feeds 15–60 min, releases 6 h |
 | `POST /api/watch/read` · `DELETE /api/watch/read/:id` | Mark items read / unread | — |
 | `POST /api/watch/saved/:id` · `DELETE /api/watch/saved/:id` | Save for later / remove | — |
+| `GET /api/watch/summary/:id` | First paragraphs + images of the item's page, for the Obsidian note | 24 h (failures 10 min) |
 | `GET /api/health` | Health check (public) | — |
 
 Convention: `400` = service not configured, `401` = not signed in, `502`/`500` = upstream unreachable.

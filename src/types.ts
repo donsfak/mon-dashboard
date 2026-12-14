@@ -155,6 +155,12 @@ export type WatchRelease = {
   url: string;
 };
 
+// GET /api/watch/summary/:id — lead paragraphs and images of the item's page
+export type WatchSummary = {
+  summary: string[];
+  images: { url: string; alt: string }[];
+};
+
 export type WatchData = {
   themes: { id: string; label: string }[];
   items: WatchItem[];

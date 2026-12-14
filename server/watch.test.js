@@ -1,5 +1,5 @@
 // Veille state file: concurrent writes and unreadable files must never lose data.
-// Only the read / saved routes are exercised — nothing here fetches the network.
+// Only the read / saved / summary routes are exercised — nothing here fetches the network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -75,4 +75,39 @@ test('pre-release markers are matched as words only', () => {
     'Compression fixes', 'v2.0.0 Prettier', 'Source release 3.13.1', 'PyTorch 2.15.0 Release'];
   for (const tag of unstable) assert.equal(isUnstable({ tag_name: tag }), true, tag);
   for (const name of stable) assert.equal(isUnstable({ tag_name: 'v1.0.0', name }), false, name);
+});
+
+test('summary route: reads the item URL server-side, caches the result', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'watch-'));
+  const saved = [{ id: 'aaaaaaaaaaaaaaaa', title: 'Saved', url: 'https://example.com/a', themes: [] }];
+  await writeFile(path.join(dir, 'watch-state.json'), JSON.stringify({ read: {}, saved }));
+  const calls = [];
+  const summarize = async (url) => { calls.push(url); return { summary: ['Text'], images: [] }; };
+  const app = express();
+  watchRoutes(app, { dataDir: dir, summarize });
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const base = `http://127.0.0.1:${server.address().port}/api/watch/summary`;
+  try {
+    assert.equal((await fetch(`${base}/not-an-id`)).status, 400);
+    assert.equal((await fetch(`${base}/bbbbbbbbbbbbbbbb`)).status, 404);
+    const [a, b] = await Promise.all([fetch(`${base}/aaaaaaaaaaaaaaaa`), fetch(`${base}/aaaaaaaaaaaaaaaa`)]);
+    assert.deepEqual(await a.json(), { summary: ['Text'], images: [] });
+    assert.equal(b.status, 200);
+    assert.deepEqual(calls, ['https://example.com/a']);
+  } finally {
+    server.close();
+  }
+});
+
+test('summary route: unreadable page → 502', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'watch-'));
+  await writeFile(path.join(dir, 'watch-state.json'), JSON.stringify({ read: {}, saved: [{ id: 'cccccccccccccccc', url: 'https://example.com/c', themes: [] }] }));
+  const app = express();
+  watchRoutes(app, { dataDir: dir, summarize: async () => { throw new Error('HTTP 403'); } });
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  try {
+    assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/api/watch/summary/cccccccccccccccc`)).status, 502);
+  } finally {
+    server.close();
+  }
 });

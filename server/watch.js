@@ -10,6 +10,7 @@ import path from 'path';
 import { readFile, writeFile, rename } from 'fs/promises';
 import { XMLParser } from 'fast-xml-parser';
 import { THEMES, FEEDS, THEME_KEYWORDS, STACK } from './watch-config.js';
+import { summarize as defaultSummarize } from './article.js';
 
 const UA = 'mediahub-dashboard/1.0 (personal tech watch)';
 const MIN = 60 * 1000;
@@ -202,7 +203,7 @@ const latestRelease = async (p) => {
 
 // ── State ────────────────────────────────────────────────────────────────────
 
-export function watchRoutes(app, { dataDir }) {
+export function watchRoutes(app, { dataDir, summarize = defaultSummarize }) {
   const stateFile = path.join(dataDir, 'watch-state.json');
   const cache = new Map();                  // source id → { items, ok, fetchedAt, triedAt, error }
   let releases = { items: [], fetchedAt: 0, triedAt: 0 };
@@ -348,6 +349,34 @@ export function watchRoutes(app, { dataDir }) {
     delete store.read[req.params.id];
     await persist();
     res.json({ ok: true });
+  });
+
+  // Summary + images of an item's page, for the Obsidian note. The URL is the server's
+  // own copy of the item (never client data); results are kept a day, failures 10 min.
+  const summaries = new Map(); // id → { promise, at, ok }
+  const SUMMARY_TTL = 24 * 60 * MIN;
+  app.get('/api/watch/summary/:id', async (req, res) => {
+    const { id } = req.params;
+    if (!ID.test(id)) return res.status(400).json({ error: 'Invalid id' });
+    await loaded;
+    let entry = summaries.get(id);
+    if (!entry || Date.now() - entry.at > (entry.ok === false ? 10 * MIN : SUMMARY_TTL)) {
+      const item = snapshot().find((i) => i.id === id) ?? store.saved.find((i) => i.id === id);
+      if (!item) return res.status(404).json({ error: 'Unknown item' });
+      entry = { at: Date.now(), ok: null, promise: summarize(item.url) };
+      entry.promise.then(() => { entry.ok = true; }, (err) => {
+        entry.ok = false;
+        console.warn(`⚠️  Veille: résumé de ${item.url} — ${err.message || err.code || err.name}`);
+      });
+      summaries.set(id, entry);
+      // Keep the cache small: drop the oldest entries
+      while (summaries.size > 200) summaries.delete(summaries.keys().next().value);
+    }
+    try {
+      res.json(await entry.promise);
+    } catch {
+      res.status(502).json({ error: 'Article unreadable' });
+    }
   });
 
   // Save for later: the server stores its own copy of the item (never client data)
