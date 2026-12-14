@@ -166,7 +166,13 @@ export type WatchSummary = {
 // GET /api/watch/article/:id — the whole article as Markdown, in French (cut past ~40k characters)
 // translated: 'partial' when the model stopped midway (the rest is in the original language)
 // incomplete: the translation failed or stopped midway — the page asks again next time
-export type WatchArticle = { markdown: string; truncated: boolean; translated?: boolean | 'partial'; incomplete?: boolean };
+export type WatchArticle = {
+  markdown: string;
+  truncated: boolean;
+  translated?: boolean | 'partial';
+  lines?: { translated: number; total: number };   // lines translated / lines to translate
+  incomplete?: boolean;
+};
 
 export type WatchData = {
   themes: { id: string; label: string }[];

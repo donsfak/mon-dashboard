@@ -180,7 +180,8 @@ test('article route translates English articles, reports progress, keeps French 
     { id: '2222222222222222', title: 'FR', url: 'https://example.com/fr', themes: [] },
     { id: '3333333333333333', title: 'KO', url: 'https://example.com/ko', themes: [] },
     { id: '4444444444444444', title: 'Half', url: 'https://example.com/half', themes: [] },
-    { id: '5555555555555555', title: 'None', url: 'https://example.com/none', themes: [] }
+    { id: '5555555555555555', title: 'None', url: 'https://example.com/none', themes: [] },
+    { id: '6666666666666666', title: 'Junk', url: 'https://example.com/junk', themes: [] }
   ];
   await writeFile(path.join(dir, 'watch-state.json'), JSON.stringify({ read: {}, saved }));
   const pages = {
@@ -188,17 +189,19 @@ test('article route translates English articles, reports progress, keeps French 
     'https://example.com/fr': 'Le modèle est rapide et les résultats sont bons pour cet usage.',
     'https://example.com/ko': 'This one fails to translate and it is shown in English.',
     'https://example.com/half': 'The model stops halfway through this one, with the rest in English.',
-    'https://example.com/none': 'The model is down from the start, and nothing gets translated here.'
+    'https://example.com/none': 'The model is down from the start, and nothing gets translated here.',
+    'https://example.com/junk': 'The model answers but every line fails the checks, so this is in English.'
   };
   let release;
   const gate = new Promise((r) => { release = r; });
   const translate = async (markdown, { onProgress }) => {
     if (markdown.startsWith('This one')) throw new Error('unexpected bug');
-    if (markdown.includes('halfway')) return { markdown: 'FR partiel', complete: false, translatedLines: 3, error: 'timeout' };
-    if (markdown.includes('down from the start')) return { markdown, complete: false, translatedLines: 0, error: 'ECONNREFUSED' };
+    if (markdown.includes('halfway')) return { markdown: 'FR partiel', complete: false, translatedLines: 3, totalLines: 8, error: 'timeout' };
+    if (markdown.includes('down from the start')) return { markdown, complete: false, translatedLines: 0, totalLines: 8, error: 'ECONNREFUSED' };
+    if (markdown.includes('fails the checks')) return { markdown, complete: true, translatedLines: 0, totalLines: 8, error: null };
     onProgress(1, 2);
     await gate;   // hold the translation so the progress can be read
-    return { markdown: `FR: ${markdown}`, complete: true, translatedLines: 1, error: null };
+    return { markdown: `FR: ${markdown}`, complete: true, translatedLines: 1, totalLines: 1, error: null };
   };
   const app = express();
   watchRoutes(app, {
@@ -214,14 +217,16 @@ test('article route translates English articles, reports progress, keeps French 
     await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual(await (await fetch(`${base}/1111111111111111/progress`)).json(), { done: 1, total: 2 });
     release();
-    assert.deepEqual(await (await en).json(), { markdown: `FR: ${pages['https://example.com/en']}`, truncated: false, translated: true });
+    assert.deepEqual(await (await en).json(), { markdown: `FR: ${pages['https://example.com/en']}`, truncated: false, translated: true, lines: { translated: 1, total: 1 } });
     assert.equal((await fetch(`${base}/1111111111111111/progress`)).status, 404);
     assert.deepEqual(await (await fetch(`${base}/2222222222222222`)).json(), { markdown: pages['https://example.com/fr'], truncated: false, translated: false });
     assert.deepEqual(await (await fetch(`${base}/3333333333333333`)).json(), { markdown: pages['https://example.com/ko'], truncated: false, translated: false, incomplete: true });
     // Model failed halfway: what was translated is kept, flagged as partial
-    assert.deepEqual(await (await fetch(`${base}/4444444444444444`)).json(), { markdown: 'FR partiel', truncated: false, translated: 'partial', incomplete: true });
+    assert.deepEqual(await (await fetch(`${base}/4444444444444444`)).json(), { markdown: 'FR partiel', truncated: false, translated: 'partial', lines: { translated: 3, total: 8 }, incomplete: true });
     // Model down from the start: nothing translated, not presented as a translation
-    assert.deepEqual(await (await fetch(`${base}/5555555555555555`)).json(), { markdown: pages['https://example.com/none'], truncated: false, translated: false, incomplete: true });
+    assert.deepEqual(await (await fetch(`${base}/5555555555555555`)).json(), { markdown: pages['https://example.com/none'], truncated: false, translated: false, lines: { translated: 0, total: 8 }, incomplete: true });
+    // The model answered but no line passed the checks: not presented as a translation
+    assert.deepEqual(await (await fetch(`${base}/6666666666666666`)).json(), { markdown: pages['https://example.com/junk'], truncated: false, translated: false, lines: { translated: 0, total: 8 } });
   } finally {
     server.close();
   }

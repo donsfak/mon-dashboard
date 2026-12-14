@@ -94,3 +94,13 @@ test('chatText: schema sent to Ollama as is, to Claude without array sizes', asy
   await chatText('S', 'U', { baseUrl: '', client, format });
   assert.deepEqual(client.calls[0].output_config.format.schema.properties.t, { type: 'array', items: { type: 'string' } });
 });
+
+test('local calls go through the model queue: summaries interactive, translations background', async () => {
+  const priorities = [];
+  const queue = (fn, { priority }) => { priorities.push(priority); return fn(); };
+  const summary = fakeOllama({ done_reason: 'stop', message: { content: JSON.stringify({ summary: 'S.', keyPoints: [] }) } });
+  await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: summary.fetchImpl, queue });
+  const chat = fakeOllama({ done_reason: 'stop', message: { content: 'ok' } });
+  await chatText('S', 'U', { baseUrl: 'http://o', fetchImpl: chat.fetchImpl, queue });
+  assert.deepEqual(priorities, [1, 0]);   // PRIORITY.interactive, PRIORITY.background
+});
