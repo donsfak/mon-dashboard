@@ -63,13 +63,21 @@ const summaryBody = (item: WatchItem, extract: WatchSummary | null) => {
       : item.excerpt ? [`> ${item.excerpt}`, ''] : [];
 };
 
+// Callout at the top of a translated article: says how much of it is actually in French
+const translationNotice = (article: WatchArticle) => {
+  const { translated, lines } = article;
+  if (!translated) return [];
+  const left = lines && lines.translated < lines.total ? ` ${lines.translated} lignes sur ${lines.total} traduites, les autres sont restées en version originale.` : '';
+  return translated === 'partial'
+    ? [`> [!warning] Traduction partielle — le modèle n’a pas répondu jusqu’au bout, la fin est en version originale.${left}`, '']
+    : [`> [!info] Traduit automatiquement en français — vérifie les chiffres sur la page d’origine.${left}`, ''];
+};
+
 // Note body for "Article complet": the whole article in Markdown
 const articleBody = (item: WatchItem, article: WatchArticle | null) =>
   article?.markdown
     ? ['## Article', '',
-       ...(article.translated === 'partial'
-         ? ['> [!warning] Traduction partielle — le modèle n’a pas répondu jusqu’au bout, la fin est en version originale.', '']
-         : article.translated ? ['> [!info] Traduit automatiquement en français — vérifie les chiffres sur la page d’origine.', ''] : []),
+       ...translationNotice(article),
        article.markdown, '',
        ...(article.truncated ? ['> [!note] Article coupé ici — la suite est sur la page d’origine.', ''] : [])]
     : item.excerpt ? [`> ${item.excerpt}`, ''] : [];

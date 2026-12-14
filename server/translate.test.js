@@ -171,5 +171,7 @@ test('each call gets a timeout sized to its text', async () => {
     return JSON.stringify({ traductions: JSON.parse(user).map((t) => `FR(${t})`) });
   };
   await translateMarkdown('Short line.\n\n' + 'x'.repeat(1400) + ' long.', { chatText });
-  assert.ok(timeouts.every((t) => t >= 30_000 && t <= 30_000 + 60 * 1500));
+  // 90 s floor (the model may have to load first), plus 60 ms per character
+  assert.ok(timeouts.every((t) => t >= 90_000 && t <= 90_000 + 60 * 1500));
+  assert.ok(timeouts.some((t) => t > 90_000 + 60 * 1000));   // the long line got more time
 });

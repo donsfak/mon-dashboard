@@ -3,6 +3,7 @@
 // ANTHROPIC_API_KEY is set; with neither, notes keep the extracted lead paragraphs.
 
 import Anthropic from '@anthropic-ai/sdk';
+import { onLocalModel, PRIORITY } from './model-queue.js';
 
 // Override with WATCH_SUMMARY_MODEL (e.g. a cheaper model) in .env
 const DEFAULT_MODEL = 'claude-opus-5';
@@ -50,45 +51,53 @@ export const summarizeArticle = (input) =>
 export async function summarizeWithOllama(input, {
   baseUrl = process.env.OLLAMA_URL,
   model = process.env.OLLAMA_MODEL || DEFAULT_LOCAL_MODEL,
-  fetchImpl = fetch
+  fetchImpl = fetch,
+  queue = onLocalModel
 } = {}) {
-  // OLLAMA_URL comes from the server config (the compose service), never from a feed
-  const r = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      stream: false,
-      format: SCHEMA,          // constrained to the JSON schema
-      think: false,            // reasoning models: answer directly, much faster on this GPU
-      options: { temperature: 0.2 },
-      messages: [
-        { role: 'system', content: SYSTEM },
-        { role: 'user', content: userMessage(input, MAX_LOCAL_INPUT_CHARS) }
-      ]
-    }),
-    // On the 4 GB card: ~20-30 s per summary, plus ~1 min the first time the model loads
-    signal: AbortSignal.timeout(120_000)
-  });
-  if (!r.ok) throw new Error(`Ollama HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  const data = await r.json();
+  // Someone is waiting for a summary: it goes before the next line of a translation
+  const data = await queue(async () => {
+    // OLLAMA_URL comes from the server config (the compose service), never from a feed
+    const r = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        format: SCHEMA,          // constrained to the JSON schema
+        think: false,            // reasoning models: answer directly, much faster on this GPU
+        options: { temperature: 0.2 },
+        messages: [
+          { role: 'system', content: SYSTEM },
+          { role: 'user', content: userMessage(input, MAX_LOCAL_INPUT_CHARS) }
+        ]
+      }),
+      // On the 4 GB card: ~20-30 s per summary, plus ~1 min the first time the model loads.
+      // Created inside the queued call: time spent waiting in the queue doesn't count
+      signal: AbortSignal.timeout(120_000)
+    });
+    if (!r.ok) throw new Error(`Ollama HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    return r.json();
+  }, { priority: PRIORITY.interactive });
   if (data.done_reason === 'length') throw new Error('summary cut off (context length)');
   return parseAnswer(data.message?.content ?? '', `${model} (local)`);
 }
 
 // Loading the model on the 4 GB card takes 1-2 min: do it at startup rather than on the
 // first click. A request without messages only loads it; OLLAMA_KEEP_ALIVE keeps it there.
-export async function warmUpLocalModel({ baseUrl = process.env.OLLAMA_URL, model = process.env.OLLAMA_MODEL || DEFAULT_LOCAL_MODEL } = {}) {
+export async function warmUpLocalModel({ baseUrl = process.env.OLLAMA_URL, model = process.env.OLLAMA_MODEL || DEFAULT_LOCAL_MODEL, queue = onLocalModel } = {}) {
   if (!baseUrl) return;
   const started = Date.now();
   try {
-    const r = await fetch(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages: [] }),
-      signal: AbortSignal.timeout(5 * 60_000)
-    });
-    if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    // Queued like the rest: calls behind it start their timeout once the model is loaded
+    await queue(async () => {
+      const r = await fetch(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, messages: [] }),
+        signal: AbortSignal.timeout(5 * 60_000)
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    }, { priority: PRIORITY.interactive });
     console.log(`🧠 Veille: modèle local ${model} chargé en ${Math.round((Date.now() - started) / 1000)} s`);
   } catch (err) {
     console.warn(`⚠️  Veille: chargement du modèle local ${model} — ${err.message}`);
@@ -109,20 +118,25 @@ export async function chatText(system, user, {
   client,
   temperature = 0.2,  // local model only (recent Claude models take no sampling settings)
   format,             // JSON schema the answer must follow (then returned as a JSON string)
-  timeoutMs = 180_000 // ~12 s per 1000 characters on the 4 GB card: callers size it
+  timeoutMs = 180_000, // ~12 s per 1000 characters on the 4 GB card: callers size it
+  queue = onLocalModel
 } = {}) {
   if (baseUrl) {
-    const r = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model, stream: false, think: false, options: { temperature }, ...(format ? { format } : {}),
-        messages: [{ role: 'system', content: system }, { role: 'user', content: user }]
-      }),
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    if (!r.ok) throw new Error(`Ollama HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
-    const data = await r.json();
+    // Background work (a translation): a summary someone waits for goes first
+    const data = await queue(async () => {
+      const r = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model, stream: false, think: false, options: { temperature }, ...(format ? { format } : {}),
+          messages: [{ role: 'system', content: system }, { role: 'user', content: user }]
+        }),
+        // Created inside the queued call: time spent waiting in the queue doesn't count
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      if (!r.ok) throw new Error(`Ollama HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      return r.json();
+    }, { priority: PRIORITY.background });
     if (data.done_reason === 'length') throw new AnswerError('answer cut off (context length)');
     return data.message?.content ?? '';
   }

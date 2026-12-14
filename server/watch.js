@@ -451,10 +451,19 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     if (!aiEnabled() || isFrench(markdown)) return { result: { markdown, truncated, translated: false }, complete: true };
     try {
       const out = await translate(markdown, { onProgress: (done, total) => progress.set(item.id, { done, total }) });
-      if (!out.complete) console.warn(`⚠️  Veille: traduction interrompue de ${item.url} — ${out.error} (${out.translatedLines} lignes traduites)`);
-      const translated = out.complete ? true : out.translatedLines > 0 ? 'partial' : false;
-      // incomplete: the page must not keep it, so a later click asks again
-      return { result: { markdown: out.markdown, truncated, translated, ...(out.complete ? {} : { incomplete: true }) }, complete: out.complete };
+      if (!out.complete) console.warn(`⚠️  Veille: traduction interrompue de ${item.url} — ${out.error} (${out.translatedLines}/${out.totalLines} lignes traduites)`);
+      else if (out.translatedLines === 0) console.warn(`⚠️  Veille: traduction sans effet de ${item.url} — aucune des ${out.totalLines} lignes n'a passé les contrôles`);
+      // Presented as a translation only if at least one line was translated
+      const translated = out.translatedLines === 0 ? false : out.complete ? true : 'partial';
+      return {
+        result: {
+          markdown: out.markdown, truncated, translated,
+          lines: { translated: out.translatedLines, total: out.totalLines },
+          // incomplete: the page must not keep it, so a later click asks again
+          ...(out.complete ? {} : { incomplete: true })
+        },
+        complete: out.complete
+      };
     } catch (err) {
       console.warn(`⚠️  Veille: traduction de ${item.url} — ${err.message}`);
       return { result: { markdown, truncated, translated: false, incomplete: true }, complete: false };
