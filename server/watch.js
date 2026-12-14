@@ -427,6 +427,9 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     } catch (err) {
       console.warn(`⚠️  Veille: résumé IA de ${item.url} — ${err.message}`);
       return { result: article, complete: false };   // the note keeps the extract
+    } finally {
+      // Done: a prefetch of the same item tomorrow (cache expired) starts as background again
+      summaryPriority.delete(item.id);
     }
   };
 
