@@ -47,14 +47,21 @@ const mdParagraph = (s: string) => s.replace(/^(#|>|[-*+] |\d+[.)] )/, '\\$1');
 const mdUrl = (u: string) => u.replace(/ /g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
 
 // Obsidian URI: creates "60-Veille/<section>/<date> <title>.md" in the vault and opens it.
-// With the article's summary when the page could be read, else the feed excerpt.
+// With Claude's summary when available, else the article's opening, else the feed excerpt.
 const obsidianHref = (item: WatchItem, section: string, extract: WatchSummary | null) => {
   const date = new Date().toISOString().slice(0, 10);
   const safe = item.title.replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-  const summary = extract?.summary.length
-    ? ['## Résumé', '', ...extract.summary.flatMap((p) => [mdParagraph(p), '']),
-       ...extract.images.flatMap((i) => [`![${i.alt.replace(/[[\]]/g, '')}](${mdUrl(i.url)})`, ''])]
-    : item.excerpt ? [`> ${item.excerpt}`, ''] : [];
+  const images = (extract?.images ?? []).flatMap((i) => [`![${i.alt.replace(/[[\]]/g, '')}](${mdUrl(i.url)})`, '']);
+  const lead = extract?.summary ?? [];
+  const summary = extract?.ai
+    // Claude's summary, the images, then the article's opening folded away (Obsidian callout)
+    ? ['## Résumé', '', mdParagraph(extract.ai.summary), '',
+       ...(extract.ai.keyPoints.length ? ['### Points clés', '', ...extract.ai.keyPoints.map((p) => `- ${p}`), ''] : []),
+       ...images,
+       ...(lead.length ? ['> [!quote]- Début de l’article', ...lead.flatMap((p, i) => [...(i ? ['>'] : []), `> ${p}`]), ''] : [])]
+    : lead.length
+      ? ['## Résumé', '', ...lead.flatMap((p) => [mdParagraph(p), '']), ...images]
+      : item.excerpt ? [`> ${item.excerpt}`, ''] : [];
   const content = [
     `# ${item.title}`,
     '',
@@ -246,7 +253,8 @@ export function WatchSection() {
   const loadSummary = (id: string) => {
     let request = summaryRequests.current.get(id);
     if (!request) {
-      request = fetch(`${API_BASE}/watch/summary/${id}`, { signal: AbortSignal.timeout(20_000) })
+      // The server reads the page then asks Claude: allow for both (and one retry)
+      request = fetch(`${API_BASE}/watch/summary/${id}`, { signal: AbortSignal.timeout(80_000) })
         .then((r) => (r.ok ? r.json() as Promise<WatchSummary> : null))
         .catch(() => null)   // unreadable page: the note gets the feed excerpt instead
         .then((summary) => { summaryResults.current.set(id, summary); return summary; });

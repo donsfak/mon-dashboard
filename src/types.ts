@@ -155,10 +155,12 @@ export type WatchRelease = {
   url: string;
 };
 
-// GET /api/watch/summary/:id — lead paragraphs and images of the item's page
+// GET /api/watch/summary/:id — lead paragraphs and images of the item's page,
+// plus Claude's French summary when the server has an API key
 export type WatchSummary = {
   summary: string[];
   images: { url: string; alt: string }[];
+  ai?: { summary: string; keyPoints: string[]; model: string };
 };
 
 export type WatchData = {

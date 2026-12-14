@@ -136,7 +136,7 @@ const isSmall = (img) => ['width', 'height'].some((a) => {
   return Number.isFinite(v) && v < 150;
 });
 
-// { summary: [paragraphs], images: [{ url, alt }] } — throws when the page has no readable text
+// { summary: [lead paragraphs], images: [{ url, alt }], text: full article text } — throws when the page has no readable text
 export function extractArticle(html, pageUrl) {
   const { document } = parseHTML(html);
   const meta = (name) => clean(document.querySelector(`meta[property="${name}"], meta[name="${name}"]`)?.getAttribute('content'));
@@ -172,7 +172,13 @@ export function extractArticle(html, pageUrl) {
     if (!isSmall(img)) add(imageUrl(img, pageUrl), img.getAttribute('alt'));
   }
 
-  return { summary, images };
+  // Full text for the AI summary: paragraphs keep their breaks, falls back to what was extracted
+  const BLOCKS = 'p, li, h2, h3, h4, pre, blockquote';
+  const text = [...content.querySelectorAll(BLOCKS)]
+    .filter((e) => !e.parentElement?.closest(BLOCKS)) // outermost only: a <p> inside an <li> isn't repeated
+    .map((e) => clean(e.textContent)).filter(Boolean).join('\n\n')
+    || summary.join('\n\n');
+  return { summary, images, text };
 }
 
 // "Ask HN" / "Show HN" posts have no article: their text comes from the HN API
@@ -185,7 +191,7 @@ const hnPost = async (id) => {
   const { document } = parseHTML(`<!doctype html><html><body><p>${text || ''}</p></body></html>`);
   const summary = [...document.querySelectorAll('p')].map((p) => clean(p.textContent)).filter(Boolean);
   if (summary.length === 0) throw new Error('no readable text');
-  return { summary, images: [] };
+  return { summary, images: [], text: summary.join('\n\n') };
 };
 
 export async function summarize(url) {

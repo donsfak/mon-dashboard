@@ -11,6 +11,7 @@ import { readFile, writeFile, rename } from 'fs/promises';
 import { XMLParser } from 'fast-xml-parser';
 import { THEMES, FEEDS, THEME_KEYWORDS, STACK } from './watch-config.js';
 import { summarize as defaultSummarize } from './article.js';
+import { aiSummaryEnabled, summarizeWithClaude } from './ai-summary.js';
 
 const UA = 'mediahub-dashboard/1.0 (personal tech watch)';
 const MIN = 60 * 1000;
@@ -203,7 +204,7 @@ const latestRelease = async (p) => {
 
 // ── State ────────────────────────────────────────────────────────────────────
 
-export function watchRoutes(app, { dataDir, summarize = defaultSummarize }) {
+export function watchRoutes(app, { dataDir, summarize = defaultSummarize, summarizeAi = summarizeWithClaude, aiEnabled = aiSummaryEnabled }) {
   const stateFile = path.join(dataDir, 'watch-state.json');
   const cache = new Map();                  // source id → { items, ok, fetchedAt, triedAt, error }
   let releases = { items: [], fetchedAt: 0, triedAt: 0 };
@@ -352,19 +353,35 @@ export function watchRoutes(app, { dataDir, summarize = defaultSummarize }) {
   });
 
   // Summary + images of an item's page, for the Obsidian note. The URL is the server's
-  // own copy of the item (never client data); results are kept a day, failures 10 min.
+  // own copy of the item (never client data). The page is read here, then summarized by
+  // Claude when ANTHROPIC_API_KEY is set; the full text never leaves the server.
+  const buildSummary = async (item) => {
+    const { text, ...article } = await summarize(item.url);
+    if (!aiEnabled()) return { result: article, complete: true };
+    try {
+      return { result: { ...article, ai: await summarizeAi({ title: item.title, url: item.url, text }) }, complete: true };
+    } catch (err) {
+      console.warn(`⚠️  Veille: résumé IA de ${item.url} — ${err.message}`);
+      return { result: article, complete: false };   // the note keeps the extract
+    }
+  };
+
+  // Kept a day; failures and summaries without the AI part only 10 min, to retry soon
   const summaries = new Map(); // id → { promise, at, ok }
   const SUMMARY_TTL = 24 * 60 * MIN;
   app.get('/api/watch/summary/:id', async (req, res) => {
     const { id } = req.params;
     if (!ID.test(id)) return res.status(400).json({ error: 'Invalid id' });
+    // Reading the page (10 s) then Claude (20 s, one retry) can exceed the default 30 s
+    res.setTimeout(75_000);
     await loaded;
     let entry = summaries.get(id);
-    if (!entry || Date.now() - entry.at > (entry.ok === false ? 10 * MIN : SUMMARY_TTL)) {
+    if (!entry || Date.now() - entry.at > (entry.ok === true ? SUMMARY_TTL : entry.ok === false ? 10 * MIN : Infinity)) {
       const item = snapshot().find((i) => i.id === id) ?? store.saved.find((i) => i.id === id);
       if (!item) return res.status(404).json({ error: 'Unknown item' });
-      entry = { at: Date.now(), ok: null, promise: summarize(item.url) };
-      entry.promise.then(() => { entry.ok = true; }, (err) => {
+      const built = buildSummary(item);
+      entry = { at: Date.now(), ok: null, promise: built.then((b) => b.result) };
+      built.then((b) => { entry.ok = b.complete; }, (err) => {
         entry.ok = false;
         console.warn(`⚠️  Veille: résumé de ${item.url} — ${err.message || err.code || err.name}`);
       });
