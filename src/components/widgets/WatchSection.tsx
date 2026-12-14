@@ -184,6 +184,9 @@ const NOTE_MODES: { mode: NoteMode; label: string; hint: string; icon: typeof Sp
   { mode: 'article', label: 'Article complet', hint: 'Tout le texte et les images', icon: FileText },
 ];
 
+// Height of the open menu (two entries + folder line), to pick a direction
+const MENU_HEIGHT = 170;
+
 // Obsidian button: a small menu to choose what goes in the note
 function ObsidianMenu({ section, obsidian, onSend, onHint }: {
   section: string;
@@ -192,7 +195,21 @@ function ObsidianMenu({ section, obsidian, onSend, onHint }: {
   onHint: () => void;   // pointer / focus on the button: start reading the article
 }) {
   const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+
+  // The article tile clips its content (overflow-hidden): on the last rows, open upwards
+  const toggle = () => {
+    if (!open) {
+      const button = root.current?.getBoundingClientRect();
+      const tile = root.current?.closest('.tile')?.getBoundingClientRect();
+      if (button && tile) {
+        const below = tile.bottom - button.bottom;
+        setUp(below < MENU_HEIGHT && button.top - tile.top > below);
+      }
+    }
+    setOpen((o) => !o);
+  };
   const loading = obsidian.state === 'loading';
   const ready = obsidian.state === 'ready' ? obsidian.mode : null;
 
@@ -213,7 +230,7 @@ function ObsidianMenu({ section, obsidian, onSend, onHint }: {
     <div ref={root} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={toggle}
         onPointerEnter={onHint}
         onFocus={onHint}
         disabled={loading}
@@ -229,7 +246,7 @@ function ObsidianMenu({ section, obsidian, onSend, onHint }: {
           : <img src="/icons/obsidian.svg" alt="" className="h-4 w-4" />}
       </button>
       {open && (
-        <div role="menu" aria-label="Contenu de la note" className="absolute right-0 top-9 z-30 w-60 rounded-xl border border-white/10 bg-background p-1.5 shadow-xl shadow-black/40">
+        <div role="menu" aria-label="Contenu de la note" className={`absolute right-0 ${up ? 'bottom-9' : 'top-9'} z-30 w-60 rounded-xl border border-white/10 bg-background p-1.5 shadow-xl shadow-black/40`}>
           {NOTE_MODES.map(({ mode, label, hint, icon: Icon }, i) => (
             <button
               key={mode}

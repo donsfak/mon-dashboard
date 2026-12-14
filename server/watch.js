@@ -248,8 +248,12 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
   // force: the refresh button — every source not fetched in the last 2 minutes, whatever its TTL
   // (a burst of clicks can't hammer the feeds or burn the GitHub quota)
   const FORCED_MIN_AGE = 2 * MIN;
+  let refreshingForced = false;
   const refresh = ({ force = false } = {}) => {
-    if (refreshing) return refreshing;
+    if (refreshing && (refreshingForced || !force)) return refreshing;
+    // A background refresh only fetches stale sources: let it finish, then force
+    if (refreshing) return refreshing.catch(() => {}).then(() => refresh({ force }));
+    refreshingForced = force;
     refreshing = (async () => {
       await Promise.allSettled(SOURCES.filter((s) => isStale(cache.get(s.id), force ? Math.min(s.ttl, FORCED_MIN_AGE) : s.ttl)).map(async (s) => {
         try {
@@ -280,7 +284,7 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
         // Releases are cached in memory either way: a failed save only costs a refetch after restart
         await persist().catch((err) => console.error(`❌ Veille: saving state failed — ${err.message}`));
       }
-    })().finally(() => { refreshing = null; });
+    })().finally(() => { refreshing = null; refreshingForced = false; });
     return refreshing;
   };
 
