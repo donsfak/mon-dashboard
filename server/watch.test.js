@@ -231,3 +231,43 @@ test('article route translates English articles, reports progress, keeps French 
     server.close();
   }
 });
+
+test('summary priority: prefetch waits its turn, a click goes first and promotes a queued prefetch', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'watch-'));
+  const saved = ['7777777777777777', '8888888888888888', '9999999999999999'].map((id) => ({ id, title: id, url: `https://example.com/${id}`, themes: [] }));
+  await writeFile(path.join(dir, 'watch-state.json'), JSON.stringify({ read: {}, saved }));
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const seen = {};
+  const promoted = [];
+  const app = express();
+  watchRoutes(app, {
+    dataDir: dir,
+    // Reading the 3rd page is slow: a click arrives while it is being read
+    readArticle: async (url) => { if (url.endsWith('9999999999999999')) await gate; return { summary: ['L'], images: [], text: 'T', markdown: '', truncated: false }; },
+    aiEnabled: () => true,
+    summarizeAi: async (input, { priority, key }) => { seen[input.title] = { priority, key }; return { summary: 'S', keyPoints: [], model: 'm' }; },
+    promoteAi: (key) => { promoted.push(key); }
+  });
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const base = `http://127.0.0.1:${server.address().port}/api/watch/summary`;
+  try {
+    await fetch(`${base}/7777777777777777?prefetch=1`);
+    await fetch(`${base}/8888888888888888`);
+    assert.deepEqual(seen['7777777777777777'], { priority: 0, key: 'summary:7777777777777777' });   // background
+    assert.deepEqual(seen['8888888888888888'], { priority: 1, key: 'summary:8888888888888888' });   // interactive
+    assert.deepEqual(promoted, ['summary:8888888888888888']);
+
+    // Prefetch starts reading the page; the user clicks meanwhile: the summary goes in as interactive
+    const prefetch = fetch(`${base}/9999999999999999?prefetch=1`);
+    await new Promise((r) => setTimeout(r, 30));
+    const click = fetch(`${base}/9999999999999999`);
+    await new Promise((r) => setTimeout(r, 30));
+    release();
+    await Promise.all([prefetch, click]);
+    assert.equal(seen['9999999999999999'].priority, 1);
+    assert.deepEqual(promoted.at(-1), 'summary:9999999999999999');   // and promoted if already queued
+  } finally {
+    server.close();
+  }
+});

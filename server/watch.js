@@ -11,7 +11,8 @@ import { readFile, writeFile, rename } from 'fs/promises';
 import { XMLParser } from 'fast-xml-parser';
 import { THEMES, FEEDS, THEME_KEYWORDS, STACK } from './watch-config.js';
 import { readArticle as defaultReadArticle } from './article.js';
-import { aiSummaryEnabled, summarizeArticle } from './ai-summary.js';
+import { aiSummaryEnabled, promoteSummary, summarizeArticle } from './ai-summary.js';
+import { PRIORITY } from './model-queue.js';
 import { isFrench, translateMarkdown as defaultTranslate } from './translate.js';
 
 const UA = 'mediahub-dashboard/1.0 (personal tech watch)';
@@ -205,7 +206,7 @@ const latestRelease = async (p) => {
 
 // ── State ────────────────────────────────────────────────────────────────────
 
-export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled, translate = defaultTranslate }) {
+export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled, translate = defaultTranslate, promoteAi = promoteSummary }) {
   const stateFile = path.join(dataDir, 'watch-state.json');
   const cache = new Map();                  // source id → { items, ok, fetchedAt, triedAt, error }
   let releases = { items: [], fetchedAt: 0, triedAt: 0 };
@@ -409,13 +410,20 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
       throw err;
     }));
 
+  // Priority wanted for each item's summary: a prefetch (article opened or saved) waits behind
+  // a translation someone asked for; an explicit "Résumé IA" goes first. Read when the summary
+  // reaches the model queue, after the page is read, so a click during the read counts too.
+  const summaryPriority = new Map(); // id → PRIORITY
+  const summaryKey = (id) => `summary:${id}`;
+
   // Lead paragraphs + images, plus the AI summary (local model or Claude, see ai-summary.js).
   // The full text only goes to the model, never to the browser.
   const buildSummary = async (item) => {
     const { text, markdown, truncated, ...article } = await readPage(item);
     if (!aiEnabled()) return { result: article, complete: true };
     try {
-      return { result: { ...article, ai: await summarizeAi({ title: item.title, url: item.url, text }) }, complete: true };
+      const options = { priority: summaryPriority.get(item.id) ?? PRIORITY.background, key: summaryKey(item.id) };
+      return { result: { ...article, ai: await summarizeAi({ title: item.title, url: item.url, text }, options) }, complete: true };
     } catch (err) {
       console.warn(`⚠️  Veille: résumé IA de ${item.url} — ${err.message}`);
       return { result: article, complete: false };   // the note keeps the extract
@@ -430,11 +438,20 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     return item;
   };
 
+  // ?prefetch=1: the page only reads ahead (article opened or saved), nobody is waiting yet
   app.get('/api/watch/summary/:id', async (req, res) => {
     // Reading the page (10 s) then the model (local: up to 120 s; Claude: 20 s, one retry) exceeds the default 30 s
     res.setTimeout(150_000);
     const item = await findItem(req, res);
     if (!item) return;
+    if (req.query.prefetch !== '1') {
+      // Someone asks for it: first in line, even if a prefetch already queued it as background
+      summaryPriority.set(item.id, PRIORITY.interactive);
+      promoteAi(summaryKey(item.id));
+    } else if (!summaryPriority.has(item.id)) {
+      summaryPriority.set(item.id, PRIORITY.background);
+    }
+    while (summaryPriority.size > 500) summaryPriority.delete(summaryPriority.keys().next().value);
     try {
       res.json(await summaries(item.id, () => buildSummary(item)));
     } catch {
