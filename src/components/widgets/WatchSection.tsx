@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
-  ArrowBigUp, Bookmark, BookmarkCheck, Check, CheckCheck, ChevronDown, FileText, MessageSquare,
+  ArrowBigUp, Bookmark, BookmarkCheck, Check, CheckCheck, ChevronDown, FileText, Loader2, MessageSquare,
   Package, Rss, Sparkles, Star
 } from 'lucide-react';
 import { useDashboard } from '../../data/context';
@@ -9,12 +9,22 @@ import { API_BASE } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useNow } from '../../lib/hooks';
 import { NEW_RELEASE_DAYS, OBSIDIAN_FOLDER, OBSIDIAN_GENERAL_FOLDER, OBSIDIAN_VAULT, THEME_DOT } from '../../config/watch';
-import type { WatchItem, WatchRelease } from '../../types';
+import type { WatchItem, WatchRelease, WatchSummary } from '../../types';
 import { fadeUp } from '../ui/motion';
 import { EmptyMessage, StateMessage } from '../ui/StateMessage';
 import { Tile } from '../ui/Tile';
 
 const PAGE = 15;
+// Transient user activation lasts ~5 s in browsers: keep a margin
+const CLICK_GRACE_MS = 4000;
+
+// Resolves with the value and whether it came within CLICK_GRACE_MS
+const timed = async <T,>(promise: Promise<T>): Promise<[T, boolean]> => {
+  const started = performance.now();
+  const value = await promise;
+  return [value, performance.now() - started < CLICK_GRACE_MS];
+};
+const openInApp = (uri: string) => window.location.assign(uri);
 const DAY = 24 * 60 * 60 * 1000;
 
 const ago = (iso: string | null | undefined) => (iso ? timeAgo(new Date(iso)) : null);
@@ -31,10 +41,20 @@ const interleaveBySource = (items: WatchItem[]) => {
   return out;
 };
 
-// Obsidian URI: creates "60-Veille/<section>/<date> <title>.md" in the vault and opens it
-const obsidianHref = (item: WatchItem, section: string) => {
+// A scraped paragraph must stay a paragraph: escape what Markdown would read as a heading, quote or list
+const mdParagraph = (s: string) => s.replace(/^(#|>|[-*+] |\d+[.)] )/, '\\$1');
+// Spaces and parentheses would end a Markdown link target
+const mdUrl = (u: string) => u.replace(/ /g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
+
+// Obsidian URI: creates "60-Veille/<section>/<date> <title>.md" in the vault and opens it.
+// With the article's summary when the page could be read, else the feed excerpt.
+const obsidianHref = (item: WatchItem, section: string, extract: WatchSummary | null) => {
   const date = new Date().toISOString().slice(0, 10);
   const safe = item.title.replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const summary = extract?.summary.length
+    ? ['## Résumé', '', ...extract.summary.flatMap((p) => [mdParagraph(p), '']),
+       ...extract.images.flatMap((i) => [`![${i.alt.replace(/[[\]]/g, '')}](${mdUrl(i.url)})`, ''])]
+    : item.excerpt ? [`> ${item.excerpt}`, ''] : [];
   const content = [
     `# ${item.title}`,
     '',
@@ -43,8 +63,7 @@ const obsidianHref = (item: WatchItem, section: string) => {
     item.publishedAt ? `- Publié : ${item.publishedAt.slice(0, 10)}` : null,
     `- Thèmes : #veille ${item.themes.map((t) => `#${t}`).join(' ')}`,
     '',
-    item.excerpt ? `> ${item.excerpt}` : null,
-    '',
+    ...summary,
     '## Notes',
     ''
   ].filter((l) => l !== null).join('\n');
@@ -91,14 +110,19 @@ function ReleaseTile({ r, now }: { r: WatchRelease; now: number }) {
 
 // ── Articles ─────────────────────────────────────────────────────────────────
 
-function ItemRow({ item, section, read, saved, onOpen, onToggleRead, onToggleSaved, themeLabel }: {
+type ObsidianState = 'idle' | 'loading' | 'ready';
+
+function ItemRow({ item, section, read, saved, obsidian, onOpen, onToggleRead, onToggleSaved, onObsidian, onObsidianHint, themeLabel }: {
   item: WatchItem;
   section: string;   // Obsidian sub-folder
   read: boolean;
   saved: boolean;
+  obsidian: ObsidianState;
   onOpen: () => void;
   onToggleRead: () => void;
   onToggleSaved: () => void;
+  onObsidian: () => void;
+  onObsidianHint: () => void;   // pointer / focus on the button: start reading the article
   themeLabel: (id: string) => string;
 }) {
   const action = 'grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-500 transition-colors hover:bg-white/10 hover:text-white';
@@ -140,9 +164,21 @@ function ItemRow({ item, section, read, saved, onOpen, onToggleRead, onToggleSav
         <button type="button" onClick={onToggleSaved} className={action} aria-label={saved ? 'Retirer de « À lire plus tard »' : 'Lire plus tard'} title={saved ? 'Retirer de « À lire plus tard »' : 'Lire plus tard'}>
           {saved ? <BookmarkCheck className="h-4 w-4 text-amber-300" aria-hidden /> : <Bookmark className="h-4 w-4" aria-hidden />}
         </button>
-        <a href={obsidianHref(item, section)} className={action} aria-label={`Envoyer vers Obsidian (${section})`} title={`Envoyer vers Obsidian — ${section}`}>
-          <img src="/icons/obsidian.svg" alt="" className="h-4 w-4" />
-        </a>
+        <button
+          type="button"
+          onClick={onObsidian}
+          onPointerEnter={onObsidianHint}
+          onFocus={onObsidianHint}
+          disabled={obsidian === 'loading'}
+          aria-busy={obsidian === 'loading'}
+          className={`${action} disabled:cursor-wait ${obsidian === 'ready' ? 'bg-violet-500/20 ring-1 ring-inset ring-violet-400/50' : ''}`}
+          aria-label={obsidian === 'ready' ? `Résumé prêt — envoyer vers Obsidian (${section})` : `Envoyer vers Obsidian avec un résumé (${section})`}
+          title={obsidian === 'loading' ? 'Lecture de l’article…' : obsidian === 'ready' ? `Résumé prêt — clique pour envoyer vers Obsidian (${section})` : `Envoyer vers Obsidian — ${section}`}
+        >
+          {obsidian === 'loading'
+            ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            : <img src="/icons/obsidian.svg" alt="" className="h-4 w-4" />}
+        </button>
         <button type="button" onClick={onToggleRead} className={action} aria-label={read ? 'Marquer comme non lu' : 'Marquer comme lu'} title={read ? 'Marquer comme non lu' : 'Marquer comme lu'}>
           <Check className={`h-4 w-4 ${read ? 'text-emerald-300' : ''}`} aria-hidden />
         </button>
@@ -199,6 +235,42 @@ export function WatchSection() {
     const next = !isSaved(item.id);
     setSavedOverride((o) => ({ ...o, [item.id]: next }));
     void post(`/watch/saved/${item.id}`, next ? 'POST' : 'DELETE').then(() => watch.refresh());
+  };
+
+  // Article summaries for Obsidian: fetched on hover (or on click), kept for the session
+  const summaryRequests = useRef(new Map<string, Promise<WatchSummary | null>>());
+  const summaryResults = useRef(new Map<string, WatchSummary | null>());
+  const [obsidianState, setObsidianState] = useState<Record<string, ObsidianState>>({});
+  const setObsidian = (id: string, state: ObsidianState) => setObsidianState((s) => ({ ...s, [id]: state }));
+
+  const loadSummary = (id: string) => {
+    let request = summaryRequests.current.get(id);
+    if (!request) {
+      request = fetch(`${API_BASE}/watch/summary/${id}`, { signal: AbortSignal.timeout(20_000) })
+        .then((r) => (r.ok ? r.json() as Promise<WatchSummary> : null))
+        .catch(() => null)   // unreadable page: the note gets the feed excerpt instead
+        .then((summary) => { summaryResults.current.set(id, summary); return summary; });
+      summaryRequests.current.set(id, request);
+    }
+    return request;
+  };
+
+  const sendToObsidian = async (item: WatchItem) => {
+    const section = sectionOf(item);
+    if (summaryResults.current.has(item.id)) {
+      setObsidian(item.id, 'idle');
+      openInApp(obsidianHref(item, section, summaryResults.current.get(item.id) ?? null));
+      return;
+    }
+    setObsidian(item.id, 'loading');
+    const [summary, inTime] = await timed(loadSummary(item.id));
+    // Browsers only open an app (obsidian://) shortly after a click: past that, a second click sends it
+    if (inTime) {
+      setObsidian(item.id, 'idle');
+      openInApp(obsidianHref(item, section, summary));
+    } else {
+      setObsidian(item.id, 'ready');
+    }
   };
 
   const sourcesOk = data?.sources.filter((s) => s.ok).length ?? 0;
@@ -285,6 +357,9 @@ export function WatchSection() {
                     onOpen={() => { if (!isRead(item.id)) markRead([item.id]); }}
                     onToggleRead={() => markRead([item.id], !isRead(item.id))}
                     onToggleSaved={() => toggleSaved(item)}
+                    obsidian={obsidianState[item.id] ?? 'idle'}
+                    onObsidian={() => void sendToObsidian(item)}
+                    onObsidianHint={() => void loadSummary(item.id)}
                     themeLabel={themeLabel}
                   />
                 ))}
