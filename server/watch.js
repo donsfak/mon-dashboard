@@ -12,6 +12,7 @@ import { XMLParser } from 'fast-xml-parser';
 import { THEMES, FEEDS, THEME_KEYWORDS, STACK } from './watch-config.js';
 import { readArticle as defaultReadArticle } from './article.js';
 import { aiSummaryEnabled, summarizeArticle } from './ai-summary.js';
+import { isFrench, translateMarkdown as defaultTranslate } from './translate.js';
 
 const UA = 'mediahub-dashboard/1.0 (personal tech watch)';
 const MIN = 60 * 1000;
@@ -204,7 +205,7 @@ const latestRelease = async (p) => {
 
 // ── State ────────────────────────────────────────────────────────────────────
 
-export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled }) {
+export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled, translate = defaultTranslate }) {
   const stateFile = path.join(dataDir, 'watch-state.json');
   const cache = new Map();                  // source id → { items, ok, fetchedAt, triedAt, error }
   let releases = { items: [], fetchedAt: 0, triedAt: 0 };
@@ -397,6 +398,8 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
   const DAY = 24 * 60 * MIN;
   const pages = cachePerItem();
   const summaries = cachePerItem();
+  const translations = cachePerItem();
+  const progress = new Map(); // id → { done, total } while a translation runs
 
   // The page is read once for both uses
   const readPage = (item) => pages(item.id, () => readArticle(item.url)
@@ -439,16 +442,40 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     }
   });
 
-  // Whole article as Markdown (cut at a paragraph past ~40k characters)
+  // Whole article in French: translated chunk by chunk by the model (~12 s per 1000
+  // characters locally), unless already French. Untranslated if the model fails.
+  const buildArticle = async (item) => {
+    const { markdown, truncated } = await readPage(item);
+    if (!aiEnabled() || isFrench(markdown)) return { result: { markdown, truncated, translated: false }, complete: true };
+    try {
+      const french = await translate(markdown, { onProgress: (done, total) => progress.set(item.id, { done, total }) });
+      return { result: { markdown: french, truncated, translated: true }, complete: true };
+    } catch (err) {
+      console.warn(`⚠️  Veille: traduction de ${item.url} — ${err.message}`);
+      return { result: { markdown, truncated, translated: false }, complete: false };
+    } finally {
+      progress.delete(item.id);
+    }
+  };
+
+  // Whole article as Markdown (cut at a paragraph past ~40k characters), in French
   app.get('/api/watch/article/:id', async (req, res) => {
+    // A long article takes several minutes to translate on the local model
+    res.setTimeout(20 * 60_000);
     const item = await findItem(req, res);
     if (!item) return;
     try {
-      const { markdown, truncated } = await readPage(item);
-      res.json({ markdown, truncated });
+      res.json(await translations(item.id, () => buildArticle(item)));
     } catch {
       res.status(502).json({ error: 'Article unreadable' });
     }
+  });
+
+  // Translation progress, polled by the page while it waits: { done, total } or 404 when idle
+  app.get('/api/watch/article/:id/progress', (req, res) => {
+    const p = progress.get(req.params.id);
+    if (!p) return res.status(404).json({ error: 'No translation running' });
+    res.json(p);
   });
 
   // Save for later: the server stores its own copy of the item (never client data)

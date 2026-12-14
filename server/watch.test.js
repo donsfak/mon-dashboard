@@ -164,10 +164,54 @@ test('article route returns the Markdown; the page is read once for summary and 
   const base = `http://127.0.0.1:${server.address().port}/api/watch`;
   try {
     const [article, summary] = await Promise.all([fetch(`${base}/article/eeeeeeeeeeeeeeee`), fetch(`${base}/summary/eeeeeeeeeeeeeeee`)]);
-    assert.deepEqual(await article.json(), { markdown: '## Whole article', truncated: false });
+    assert.deepEqual(await article.json(), { markdown: '## Whole article', truncated: false, translated: false });
     assert.deepEqual(await summary.json(), { summary: ['Lead'], images: [] });
     assert.equal(reads, 1);
     assert.equal((await fetch(`${base}/article/ffffffffffffffff`)).status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test('article route translates English articles, reports progress, keeps French ones', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'watch-'));
+  const saved = [
+    { id: '1111111111111111', title: 'EN', url: 'https://example.com/en', themes: [] },
+    { id: '2222222222222222', title: 'FR', url: 'https://example.com/fr', themes: [] },
+    { id: '3333333333333333', title: 'KO', url: 'https://example.com/ko', themes: [] }
+  ];
+  await writeFile(path.join(dir, 'watch-state.json'), JSON.stringify({ read: {}, saved }));
+  const pages = {
+    'https://example.com/en': 'The model is fast and the results are good for this use.',
+    'https://example.com/fr': 'Le modèle est rapide et les résultats sont bons pour cet usage.',
+    'https://example.com/ko': 'This one fails to translate and it is shown in English.'
+  };
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const translate = async (markdown, { onProgress }) => {
+    if (markdown.startsWith('This one')) throw new Error('model down');
+    onProgress(1, 2);
+    await gate;   // hold the translation so the progress can be read
+    return `FR: ${markdown}`;
+  };
+  const app = express();
+  watchRoutes(app, {
+    dataDir: dir,
+    readArticle: async (url) => ({ summary: [], images: [], text: '', markdown: pages[url], truncated: false }),
+    aiEnabled: () => true,
+    translate
+  });
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const base = `http://127.0.0.1:${server.address().port}/api/watch/article`;
+  try {
+    const en = fetch(`${base}/1111111111111111`);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(await (await fetch(`${base}/1111111111111111/progress`)).json(), { done: 1, total: 2 });
+    release();
+    assert.deepEqual(await (await en).json(), { markdown: `FR: ${pages['https://example.com/en']}`, truncated: false, translated: true });
+    assert.equal((await fetch(`${base}/1111111111111111/progress`)).status, 404);
+    assert.deepEqual(await (await fetch(`${base}/2222222222222222`)).json(), { markdown: pages['https://example.com/fr'], truncated: false, translated: false });
+    assert.deepEqual(await (await fetch(`${base}/3333333333333333`)).json(), { markdown: pages['https://example.com/ko'], truncated: false, translated: false });
   } finally {
     server.close();
   }
