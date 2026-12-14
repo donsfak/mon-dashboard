@@ -66,7 +66,9 @@ const summaryBody = (item: WatchItem, extract: WatchSummary | null) => {
 // Note body for "Article complet": the whole article in Markdown
 const articleBody = (item: WatchItem, article: WatchArticle | null) =>
   article?.markdown
-    ? ['## Article', '', article.markdown, '',
+    ? ['## Article', '',
+       ...(article.translated ? ['> [!info] Traduit automatiquement en français — vérifie les chiffres sur la page d’origine.', ''] : []),
+       article.markdown, '',
        ...(article.truncated ? ['> [!note] Article coupé ici — la suite est sur la page d’origine.', ''] : [])]
     : item.excerpt ? [`> ${item.excerpt}`, ''] : [];
 
@@ -177,22 +179,21 @@ function ReleaseTile({ r, now }: { r: WatchRelease; now: number }) {
 // ── Articles ─────────────────────────────────────────────────────────────────
 
 // idle, or a note being prepared (loading) / prepared too late to open by itself (ready)
-type ObsidianState = { state: 'idle' } | { state: 'loading' | 'ready'; mode: NoteMode };
+type ObsidianState = { state: 'idle' } | { state: 'loading' | 'ready'; mode: NoteMode; progress?: string };
 
 const NOTE_MODES: { mode: NoteMode; label: string; hint: string; icon: typeof Sparkles }[] = [
   { mode: 'summary', label: 'Résumé IA', hint: 'En français, avec les points clés', icon: Sparkles },
-  { mode: 'article', label: 'Article complet', hint: 'Tout le texte et les images', icon: FileText },
+  { mode: 'article', label: 'Article complet', hint: 'Traduit en français · ~1 min pour 5 000 caractères', icon: FileText },
 ];
 
 // Height of the open menu (two entries + folder line), to pick a direction
 const MENU_HEIGHT = 170;
 
 // Obsidian button: a small menu to choose what goes in the note
-function ObsidianMenu({ section, obsidian, onSend, onHint }: {
+function ObsidianMenu({ section, obsidian, onSend }: {
   section: string;
   obsidian: ObsidianState;
   onSend: (mode: NoteMode) => void;
-  onHint: () => void;   // pointer / focus on the button: start reading the article
 }) {
   const [open, setOpen] = useState(false);
   const [up, setUp] = useState(false);
@@ -231,15 +232,13 @@ function ObsidianMenu({ section, obsidian, onSend, onHint }: {
       <button
         type="button"
         onClick={toggle}
-        onPointerEnter={onHint}
-        onFocus={onHint}
         disabled={loading}
         aria-busy={loading}
         aria-haspopup="menu"
         aria-expanded={open}
         className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-500 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait ${ready ? 'bg-violet-500/20 ring-1 ring-inset ring-violet-400/50' : ''}`}
         aria-label={`Envoyer vers Obsidian (${section})`}
-        title={loading ? (obsidian.mode === 'summary' ? 'Résumé en cours…' : 'Lecture de l’article…') : ready ? 'Note prête — clique pour l’envoyer' : `Envoyer vers Obsidian — ${section}`}
+        title={loading ? (obsidian.mode === 'summary' ? 'Résumé en cours…' : 'Traduction de l’article…') : ready ? 'Note prête — clique pour l’envoyer' : `Envoyer vers Obsidian — ${section}`}
       >
         {loading
           ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -273,7 +272,7 @@ function ObsidianMenu({ section, obsidian, onSend, onHint }: {
   );
 }
 
-function ItemRow({ item, section, read, saved, obsidian, onOpen, onToggleRead, onToggleSaved, onObsidian, onObsidianHint, themeLabel }: {
+function ItemRow({ item, section, read, saved, obsidian, onOpen, onToggleRead, onToggleSaved, onObsidian, themeLabel }: {
   item: WatchItem;
   section: string;   // Obsidian sub-folder
   read: boolean;
@@ -283,7 +282,6 @@ function ItemRow({ item, section, read, saved, obsidian, onOpen, onToggleRead, o
   onToggleRead: () => void;
   onToggleSaved: () => void;
   onObsidian: (mode: NoteMode) => void;
-  onObsidianHint: () => void;
   themeLabel: (id: string) => string;
 }) {
   const action = 'grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-500 transition-colors hover:bg-white/10 hover:text-white';
@@ -307,6 +305,13 @@ function ItemRow({ item, section, read, saved, obsidian, onOpen, onToggleRead, o
         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
           <span className="font-medium text-slate-400">{item.source}</span>
           {item.publishedAt && <span>{ago(item.publishedAt)}</span>}
+          {obsidian.state === 'loading' && (
+            <span className="flex items-center gap-1 text-violet-300" role="status">
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+              {obsidian.mode === 'summary' ? 'Résumé en cours…' : obsidian.progress ? `Traduction ${obsidian.progress}…` : 'Lecture de l’article…'}
+            </span>
+          )}
+          {obsidian.state === 'ready' && <span className="text-emerald-300">Note prête — clique sur l’icône Obsidian</span>}
           {item.kind === 'repo' && item.score != null && (
             <span className="flex items-center gap-1"><Star className="h-3 w-3" aria-hidden />{item.score.toLocaleString('fr-FR')}</span>
           )}
@@ -325,7 +330,7 @@ function ItemRow({ item, section, read, saved, obsidian, onOpen, onToggleRead, o
         <button type="button" onClick={onToggleSaved} className={action} aria-label={saved ? 'Retirer de « À lire plus tard »' : 'Lire plus tard'} title={saved ? 'Retirer de « À lire plus tard »' : 'Lire plus tard'}>
           {saved ? <BookmarkCheck className="h-4 w-4 text-amber-300" aria-hidden /> : <Bookmark className="h-4 w-4" aria-hidden />}
         </button>
-        <ObsidianMenu section={section} obsidian={obsidian} onSend={onObsidian} onHint={onObsidianHint} />
+        <ObsidianMenu section={section} obsidian={obsidian} onSend={onObsidian} />
         <button type="button" onClick={onToggleRead} className={action} aria-label={read ? 'Marquer comme non lu' : 'Marquer comme lu'} title={read ? 'Marquer comme non lu' : 'Marquer comme lu'}>
           <Check className={`h-4 w-4 ${read ? 'text-emerald-300' : ''}`} aria-hidden />
         </button>
@@ -432,7 +437,8 @@ export function WatchSection() {
   // the AI summary (~20 s on the local model) or the whole article (~1 s)
   const [loaders] = useState(() => ({
     summary: createLoader<WatchSummary>('summary', 160_000),
-    article: createLoader<WatchArticle>('article', 30_000),
+    // Translating a long article on the local model takes several minutes
+    article: createLoader<WatchArticle>('article', 20 * 60_000),
   }));
   const loadSummary = (id: string) => loaders.summary.load(id);
   const [obsidianState, setObsidianState] = useState<Record<string, ObsidianState>>({});
@@ -453,7 +459,14 @@ export function WatchSection() {
       return;
     }
     setObsidian(item.id, { state: 'loading', mode });
-    const [, inTime] = await timed<unknown>(loader.load(item.id));
+    // Translation progress ("3/9") while the article is being translated
+    const poll = mode === 'article' ? setInterval(() => {
+      fetch(`${API_BASE}/watch/article/${item.id}/progress`)
+        .then((r) => (r.ok ? r.json() as Promise<{ done: number; total: number }> : null))
+        .then((p) => { if (p) setObsidianState((s) => (s[item.id]?.state === 'loading' ? { ...s, [item.id]: { state: 'loading', mode, progress: `${p.done}/${p.total}` } } : s)); })
+        .catch(() => {});
+    }, 3000) : undefined;
+    const [, inTime] = await timed<unknown>(loader.load(item.id)).finally(() => clearInterval(poll));
     // Browsers only open an app (obsidian://) shortly after a click: past that, a second click sends it
     if (inTime) {
       setObsidian(item.id, { state: 'idle' });
@@ -550,7 +563,6 @@ export function WatchSection() {
                     onToggleSaved={() => toggleSaved(item)}
                     obsidian={obsidianState[item.id] ?? { state: 'idle' }}
                     onObsidian={(mode) => void sendToObsidian(item, mode)}
-                    onObsidianHint={() => void loaders.article.load(item.id)}
                     themeLabel={themeLabel}
                   />
                 ))}
