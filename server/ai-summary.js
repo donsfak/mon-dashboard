@@ -43,8 +43,12 @@ const parseAnswer = (json, model) => {
 
 export const aiSummaryEnabled = () => Boolean(process.env.OLLAMA_URL || process.env.ANTHROPIC_API_KEY);
 
-export const summarizeArticle = (input) =>
-  (process.env.OLLAMA_URL ? summarizeWithOllama(input) : summarizeWithClaude(input));
+// options: { priority, key } for the local model queue (see model-queue.js)
+export const summarizeArticle = (input, options = {}) =>
+  (process.env.OLLAMA_URL ? summarizeWithOllama(input, options) : summarizeWithClaude(input));
+
+// Someone now asks for a summary that was only prefetched: serve it before background work
+export const promoteSummary = (key) => onLocalModel.promote(key, PRIORITY.interactive);
 
 // ── Local model (Ollama) ─────────────────────────────────────────────────────
 
@@ -52,9 +56,12 @@ export async function summarizeWithOllama(input, {
   baseUrl = process.env.OLLAMA_URL,
   model = process.env.OLLAMA_MODEL || DEFAULT_LOCAL_MODEL,
   fetchImpl = fetch,
-  queue = onLocalModel
+  queue = onLocalModel,
+  // A summary someone asked for goes before the next line of a translation; one the page
+  // only prefetched (article opened or saved) waits its turn behind it
+  priority = PRIORITY.interactive,
+  key                       // lets the route promote it if someone asks for it meanwhile
 } = {}) {
-  // Someone is waiting for a summary: it goes before the next line of a translation
   const data = await queue(async () => {
     // OLLAMA_URL comes from the server config (the compose service), never from a feed
     const r = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
@@ -77,7 +84,7 @@ export async function summarizeWithOllama(input, {
     });
     if (!r.ok) throw new Error(`Ollama HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
     return r.json();
-  }, { priority: PRIORITY.interactive });
+  }, { priority, key });
   if (data.done_reason === 'length') throw new Error('summary cut off (context length)');
   return parseAnswer(data.message?.content ?? '', `${model} (local)`);
 }

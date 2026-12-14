@@ -54,3 +54,18 @@ test('a queued call only starts its clock when it runs', async () => {
   const waitedBeforeStart = await queue(async () => Date.now() - started);
   assert.ok(waitedBeforeStart >= 75, `started after ${waitedBeforeStart} ms`);
 });
+
+test('promote raises a waiting call: a prefetch someone now asks for goes first', async () => {
+  const queue = createModelQueue();
+  const order = [];
+  const job = (name) => async () => { order.push(name); await sleep(10); };
+  const all = [
+    queue(job('line 1')),
+    queue(job('line 2')),
+    queue(job('prefetched summary'), { key: 'summary:abc' }),
+  ];
+  assert.equal(queue.promote('summary:abc', PRIORITY.interactive), 1);
+  assert.equal(queue.promote('summary:other', PRIORITY.interactive), 0);
+  await Promise.all(all);
+  assert.deepEqual(order, ['line 1', 'prefetched summary', 'line 2']);
+});

@@ -9,7 +9,7 @@
 export const PRIORITY = { background: 0, interactive: 1 };
 
 export function createModelQueue() {
-  const waiting = [];   // { fn, priority, seq, resolve, reject }
+  const waiting = [];   // { fn, priority, key, seq, resolve, reject }
   let running = false;
   let seq = 0;
 
@@ -30,10 +30,17 @@ export function createModelQueue() {
     });
   };
 
-  const run = (fn, { priority = PRIORITY.background } = {}) => new Promise((resolve, reject) => {
-    waiting.push({ fn, priority, seq: seq++, resolve, reject });
+  const run = (fn, { priority = PRIORITY.background, key } = {}) => new Promise((resolve, reject) => {
+    waiting.push({ fn, priority, key, seq: seq++, resolve, reject });
     pump();
   });
+  // Raises the priority of waiting calls with this key (e.g. a prefetched summary someone
+  // now asks for); returns how many were raised. A running call is left as it is.
+  run.promote = (key, priority) => {
+    let raised = 0;
+    for (const job of waiting) if (job.key === key && job.priority < priority) { job.priority = priority; raised++; }
+    return raised;
+  };
   run.size = () => waiting.length + (running ? 1 : 0);
   return run;
 }

@@ -131,23 +131,37 @@ const articleHref = (item: WatchItem, section: string, article: WatchArticle | n
 // Fetches /api/watch/<mode>/<id> once per item; null when the page couldn't be read.
 // A result that keep() refuses (e.g. a partial translation) is still used for the note
 // being sent, but the next send asks the server again.
+// prefetch: the page reads ahead (article opened or saved); the server then serves it after
+// work someone is waiting for. Asking for it later sends a real request even if the prefetch
+// is still running, so the server moves it up the model queue.
 function createLoader<T>(mode: NoteMode, timeoutMs: number, keep: (value: T | null) => boolean = () => true) {
   const requests = new Map<string, Promise<T | null>>();
+  const prefetchOnly = new Set<string>();   // the request in flight is only a prefetch
   const results = new Map<string, T | null>();
   const kept = (id: string) => results.has(id) && keep(results.get(id) ?? null);
+
+  const send = (id: string, prefetch: boolean) => {
+    const request: Promise<T | null> = fetch(`${API_BASE}/watch/${mode}/${id}${prefetch ? '?prefetch=1' : ''}`, { signal: AbortSignal.timeout(timeoutMs) })
+      .then((r) => (r.ok ? r.json() as Promise<T> : null))
+      .catch(() => null)   // unreadable page: the note gets the feed excerpt instead
+      .then((value) => {
+        // Only the latest request records its result: a slow prefetch must not overwrite it
+        if (requests.get(id) === request) results.set(id, value);
+        return value;
+      });
+    requests.set(id, request);
+    if (prefetch) prefetchOnly.add(id); else prefetchOnly.delete(id);
+    return request;
+  };
+
   return {
     has: kept,
     result: (id: string) => results.get(id) ?? null,
-    load: (id: string) => {
-      let request = requests.get(id);
-      if (!request || (results.has(id) && !kept(id))) {
-        request = fetch(`${API_BASE}/watch/${mode}/${id}`, { signal: AbortSignal.timeout(timeoutMs) })
-          .then((r) => (r.ok ? r.json() as Promise<T> : null))
-          .catch(() => null)   // unreadable page: the note gets the feed excerpt instead
-          .then((value) => { results.set(id, value); return value; });
-        requests.set(id, request);
-      }
-      return request;
+    load: (id: string, { prefetch = false } = {}) => {
+      const request = requests.get(id);
+      const stale = results.has(id) && !kept(id);
+      const upgrade = !prefetch && prefetchOnly.has(id) && !results.has(id);
+      return !request || stale || upgrade ? send(id, prefetch) : request;
     }
   };
 }
@@ -442,18 +456,19 @@ export function WatchSection() {
   const toggleSaved = (item: WatchItem) => {
     const next = !isSaved(item.id);
     setSavedOverride((o) => ({ ...o, [item.id]: next }));
-    if (next) void loadSummary(item.id);
+    if (next) void loadSummary(item.id, { prefetch: true });
     void post(`/watch/saved/${item.id}`, next ? 'POST' : 'DELETE').then(() => watch.refresh());
   };
 
   // What goes in the Obsidian note, fetched ahead when possible and kept for the session:
   // the AI summary (~20 s on the local model) or the whole article (~1 s)
   const [loaders] = useState(() => ({
-    summary: createLoader<WatchSummary>('summary', 160_000),
+    // A failed summary (or a prefetch given up behind a translation) is asked for again
+    summary: createLoader<WatchSummary>('summary', 160_000, (s) => s !== null),
     // Translating a long article on the local model takes several minutes
     article: createLoader<WatchArticle>('article', 20 * 60_000, (a) => !a?.incomplete),
   }));
-  const loadSummary = (id: string) => loaders.summary.load(id);
+  const loadSummary = (id: string, options?: { prefetch?: boolean }) => loaders.summary.load(id, options);
   const [obsidianState, setObsidianState] = useState<Record<string, ObsidianState>>({});
   const setObsidian = (id: string, state: ObsidianState) => setObsidianState((s) => ({ ...s, [id]: state }));
 
@@ -571,7 +586,7 @@ export function WatchSection() {
                     read={isRead(item.id)}
                     saved={isSaved(item.id)}
                     // Reading or saving an article often comes before sending it to Obsidian: start its summary now
-                    onOpen={() => { void loadSummary(item.id); if (!isRead(item.id)) markRead([item.id]); }}
+                    onOpen={() => { void loadSummary(item.id, { prefetch: true }); if (!isRead(item.id)) markRead([item.id]); }}
                     onToggleRead={() => markRead([item.id], !isRead(item.id))}
                     onToggleSaved={() => toggleSaved(item)}
                     obsidian={obsidianState[item.id] ?? { state: 'idle' }}
