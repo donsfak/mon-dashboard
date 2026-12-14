@@ -459,6 +459,9 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
       res.json(await summaries(item.id, () => buildSummary(item)));
     } catch {
       res.status(502).json({ error: 'Article unreadable' });
+    } finally {
+      // Built now or served from the cache: forget the wanted priority either way
+      summaryPriority.delete(item.id);
     }
   });
 
