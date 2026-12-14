@@ -45,11 +45,11 @@ test('an implausible translation keeps that paragraph in the original language',
   assert.equal(out, 'Create a non-root user.\n\nFR(Log out.)');
 });
 
-test('a broken answer is retried once, then the group stays as is', async () => {
+test('broken answers: the group, then each line alone, then left as is', async () => {
   let calls = 0;
   const chatText = async () => { calls++; return calls === 1 ? '{"traductions": ["only one"]}' : 'not json'; };
   const out = await translateMarkdown('One.\n\nTwo.', { chatText });
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);   // the group, then each of the 2 lines
   assert.equal(out, 'One.\n\nTwo.');
 });
 
@@ -87,4 +87,31 @@ test('lines rejected in a group get a second chance on their own', async () => {
   const out = await translateMarkdown('Intro line.\n\nIt found 12 keys.', { chatText });
   assert.equal(out, 'FR(Intro line.)\n\nFR(It found 12 keys.)');
   assert.deepEqual(requests, [['Intro line.', 'It found 12 keys.'], ['It found 12 keys.']]);
+});
+
+test('when the whole group fails (wrong entry count), each line is retried alone', async () => {
+  const requests = [];
+  const chatText = async (system, user) => {
+    const texts = JSON.parse(user);
+    requests.push(texts.length);
+    // With several lines the model splits one of them: one entry too many, every time
+    if (texts.length > 1) return JSON.stringify({ traductions: [...texts.map((t) => `FR(${t})`), 'extra'] });
+    return JSON.stringify({ traductions: [`FR(${texts[0]})`] });
+  };
+  const out = await translateMarkdown('One.\n\nTwo.\n\nThree.', { chatText });
+  assert.equal(out, 'FR(One.)\n\nFR(Two.)\n\nFR(Three.)');
+  assert.deepEqual(requests, [3, 1, 1, 1]);   // the group once, then each line
+});
+
+test('rejected lines retried together would sink each other: they go one by one', async () => {
+  const requests = [];
+  const chatText = async (system, user) => {
+    const texts = JSON.parse(user);
+    requests.push(texts);
+    // In the group, lines with a number lose it; alone, they are fine
+    return JSON.stringify({ traductions: texts.map((t) => (texts.length > 1 && /\d/.test(t) ? 'perdu' : `FR(${t})`)) });
+  };
+  const out = await translateMarkdown('Intro.\n\nFound 12 keys.\n\nRan 24 hours.', { chatText });
+  assert.equal(out, 'FR(Intro.)\n\nFR(Found 12 keys.)\n\nFR(Ran 24 hours.)');
+  assert.deepEqual(requests.slice(1), [['Found 12 keys.'], ['Ran 24 hours.']]);
 });
