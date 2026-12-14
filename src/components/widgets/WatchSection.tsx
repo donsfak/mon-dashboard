@@ -241,6 +241,7 @@ export function WatchSection() {
   const toggleSaved = (item: WatchItem) => {
     const next = !isSaved(item.id);
     setSavedOverride((o) => ({ ...o, [item.id]: next }));
+    if (next) void loadSummary(item.id);
     void post(`/watch/saved/${item.id}`, next ? 'POST' : 'DELETE').then(() => watch.refresh());
   };
 
@@ -253,8 +254,8 @@ export function WatchSection() {
   const loadSummary = (id: string) => {
     let request = summaryRequests.current.get(id);
     if (!request) {
-      // The server reads the page then asks Claude: allow for both (and one retry)
-      request = fetch(`${API_BASE}/watch/summary/${id}`, { signal: AbortSignal.timeout(80_000) })
+      // The server reads the page then asks the model (local: ~20-30 s, up to 2 min on first load)
+      request = fetch(`${API_BASE}/watch/summary/${id}`, { signal: AbortSignal.timeout(160_000) })
         .then((r) => (r.ok ? r.json() as Promise<WatchSummary> : null))
         .catch(() => null)   // unreadable page: the note gets the feed excerpt instead
         .then((summary) => { summaryResults.current.set(id, summary); return summary; });
@@ -362,7 +363,8 @@ export function WatchSection() {
                     section={sectionOf(item)}
                     read={isRead(item.id)}
                     saved={isSaved(item.id)}
-                    onOpen={() => { if (!isRead(item.id)) markRead([item.id]); }}
+                    // Reading or saving an article often comes before sending it to Obsidian: start its summary now
+                    onOpen={() => { void loadSummary(item.id); if (!isRead(item.id)) markRead([item.id]); }}
                     onToggleRead={() => markRead([item.id], !isRead(item.id))}
                     onToggleSaved={() => toggleSaved(item)}
                     obsidian={obsidianState[item.id] ?? 'idle'}

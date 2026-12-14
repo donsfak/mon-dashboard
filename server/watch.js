@@ -11,7 +11,7 @@ import { readFile, writeFile, rename } from 'fs/promises';
 import { XMLParser } from 'fast-xml-parser';
 import { THEMES, FEEDS, THEME_KEYWORDS, STACK } from './watch-config.js';
 import { summarize as defaultSummarize } from './article.js';
-import { aiSummaryEnabled, summarizeWithClaude } from './ai-summary.js';
+import { aiSummaryEnabled, summarizeArticle } from './ai-summary.js';
 
 const UA = 'mediahub-dashboard/1.0 (personal tech watch)';
 const MIN = 60 * 1000;
@@ -204,7 +204,7 @@ const latestRelease = async (p) => {
 
 // ── State ────────────────────────────────────────────────────────────────────
 
-export function watchRoutes(app, { dataDir, summarize = defaultSummarize, summarizeAi = summarizeWithClaude, aiEnabled = aiSummaryEnabled }) {
+export function watchRoutes(app, { dataDir, summarize = defaultSummarize, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled }) {
   const stateFile = path.join(dataDir, 'watch-state.json');
   const cache = new Map();                  // source id → { items, ok, fetchedAt, triedAt, error }
   let releases = { items: [], fetchedAt: 0, triedAt: 0 };
@@ -354,7 +354,7 @@ export function watchRoutes(app, { dataDir, summarize = defaultSummarize, summar
 
   // Summary + images of an item's page, for the Obsidian note. The URL is the server's
   // own copy of the item (never client data). The page is read here, then summarized by
-  // Claude when ANTHROPIC_API_KEY is set; the full text never leaves the server.
+  // the local model or Claude (see ai-summary.js); the full text is never sent to the browser.
   const buildSummary = async (item) => {
     const { text, ...article } = await summarize(item.url);
     if (!aiEnabled()) return { result: article, complete: true };
@@ -372,8 +372,8 @@ export function watchRoutes(app, { dataDir, summarize = defaultSummarize, summar
   app.get('/api/watch/summary/:id', async (req, res) => {
     const { id } = req.params;
     if (!ID.test(id)) return res.status(400).json({ error: 'Invalid id' });
-    // Reading the page (10 s) then Claude (20 s, one retry) can exceed the default 30 s
-    res.setTimeout(75_000);
+    // Reading the page (10 s) then the model (local: up to 120 s; Claude: 20 s, one retry) exceeds the default 30 s
+    res.setTimeout(150_000);
     await loaded;
     let entry = summaries.get(id);
     if (!entry || Date.now() - entry.at > (entry.ok === true ? SUMMARY_TTL : entry.ok === false ? 10 * MIN : Infinity)) {

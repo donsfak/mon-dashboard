@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizeWithClaude } from './ai-summary.js';
+import { summarizeWithClaude, summarizeWithOllama } from './ai-summary.js';
 
 // Records the request and answers like the Messages API
 const fakeClient = (response) => {
@@ -46,4 +46,39 @@ test('refusal and truncated answers are errors, not summaries', async () => {
   await assert.rejects(summarizeWithClaude({ title: 'T', url: 'u', text: 'x' }, { client: refused }), /refused \(cyber\)/);
   const cut = fakeClient(reply({}, { stop_reason: 'max_tokens' }));
   await assert.rejects(summarizeWithClaude({ title: 'T', url: 'u', text: 'x' }, { client: cut }), /max_tokens/);
+});
+
+// Records the request and answers like Ollama's /api/chat
+const fakeOllama = (answer, status = 200) => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    return { ok: status === 200, status, json: async () => answer, text: async () => JSON.stringify(answer) };
+  };
+  return { calls, fetchImpl };
+};
+
+test('local model: schema-constrained French summary, thinking off', async () => {
+  const { calls, fetchImpl } = fakeOllama({ done_reason: 'stop', message: { content: JSON.stringify({ summary: 'Résumé local.', keyPoints: ['A'] }) } });
+  const out = await summarizeWithOllama({ title: 'T', url: 'u', text: 'x'.repeat(50_000) }, { baseUrl: 'http://ollama:11434/', model: 'qwen3:4b', fetchImpl });
+  assert.deepEqual(out, { summary: 'Résumé local.', keyPoints: ['A'], model: 'qwen3:4b (local)' });
+  const [{ url, body }] = calls;
+  assert.equal(url, 'http://ollama:11434/api/chat');
+  assert.equal(body.model, 'qwen3:4b');
+  assert.equal(body.stream, false);
+  assert.equal(body.think, false);
+  assert.deepEqual(body.format.required, ['summary', 'keyPoints']);
+  assert.match(body.messages[0].content, /français/);
+  // Cut to fit the 8k-token context
+  assert.ok(body.messages[1].content.length < 21_000);
+  assert.match(body.messages[1].content, /\[Article tronqué ici\]/);
+});
+
+test('local model: errors and empty answers are not summaries', async () => {
+  const down = fakeOllama({ error: 'model not found' }, 404);
+  await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: down.fetchImpl }), /Ollama HTTP 404/);
+  const cut = fakeOllama({ done_reason: 'length', message: { content: '{"summ' } });
+  await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: cut.fetchImpl }), /context length/);
+  const empty = fakeOllama({ done_reason: 'stop', message: { content: '{"summary":"  ","keyPoints":[]}' } });
+  await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: empty.fetchImpl }), /empty summary/);
 });

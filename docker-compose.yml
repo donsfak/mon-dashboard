@@ -131,7 +131,11 @@ services:
       # Veille: optional GitHub token (no scope needed) — 5000 API calls/h instead of 60
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
 
-      # Veille: AI summary of articles sent to Obsidian (optional — see .env.example)
+      # Veille: AI summary of articles sent to Obsidian — see .env.example.
+      # Local model (the ollama service below) by default; set OLLAMA_URL= (empty) in
+      # .env to use Claude instead (needs ANTHROPIC_API_KEY)
+      OLLAMA_URL: ${OLLAMA_URL-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       WATCH_SUMMARY_MODEL: ${WATCH_SUMMARY_MODEL:-}
 
@@ -195,6 +199,38 @@ services:
     networks:
       - mediahub
       - docker-proxy
+
+  # ============================================
+  # Local AI model (Ollama) — French summaries for Veille notes
+  # ============================================
+  # Runs on the NVIDIA GPU. No published port: only the dashboard reaches it,
+  # over the mediahub network (which also lets it download models).
+  ollama:
+    image: ollama/ollama:0.40.22
+    container_name: mediahub-ollama
+    restart: unless-stopped
+    environment:
+      # Keep the model loaded: reloading it takes ~1 min on this card, and nothing else uses the GPU
+      OLLAMA_KEEP_ALIVE: "-1"
+      OLLAMA_CONTEXT_LENGTH: 8192   # a long article plus the summary
+      # Smaller context memory so the whole model fits the 4 GB card (else part runs on CPU, ~2x slower)
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+    volumes:
+      - ollama-models:/root/.ollama
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 6G
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    networks:
+      - mediahub
 
   # ============================================
   # Optional: Watchtower for auto-updates
@@ -265,4 +301,7 @@ volumes:
     driver: local
   
   portainer-data:
+    driver: local
+
+  ollama-models:
     driver: local
