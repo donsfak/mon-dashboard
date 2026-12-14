@@ -1,12 +1,17 @@
 // AI summary of a Veille article, in French, for the Obsidian note.
-// Enabled when ANTHROPIC_API_KEY is set; otherwise notes keep the extracted lead paragraphs.
+// Local model (Ollama, on the server's GPU) when OLLAMA_URL is set, else Claude when
+// ANTHROPIC_API_KEY is set; with neither, notes keep the extracted lead paragraphs.
 
 import Anthropic from '@anthropic-ai/sdk';
 
 // Override with WATCH_SUMMARY_MODEL (e.g. a cheaper model) in .env
 const DEFAULT_MODEL = 'claude-opus-5';
-// Cost guard: ~25k tokens. Longer pages are cut and the model is told so.
+// Chosen over qwen3:4b on real articles: better French, no invented facts, no timeouts
+const DEFAULT_LOCAL_MODEL = 'ministral-3:3b';
+// Claude: cost guard, ~25k tokens. Local: the article must fit the 8k-token context
+// with the prompt and the answer. Longer pages are cut and the model is told so.
 const MAX_INPUT_CHARS = 100_000;
+const MAX_LOCAL_INPUT_CHARS = 20_000;
 
 const SYSTEM = `Tu résumes des articles de veille technologique pour des notes Obsidian personnelles.
 Écris en français, même si l'article est dans une autre langue. Garde les noms propres, noms de produits et termes techniques usuels tels quels.
@@ -24,16 +29,79 @@ const SCHEMA = {
   additionalProperties: false
 };
 
-export const aiSummaryEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY);
+const userMessage = ({ title, url, text }, maxChars) => {
+  const body = text.length > maxChars ? `${text.slice(0, maxChars)}\n\n[Article tronqué ici]` : text;
+  return `Titre : ${title}\nURL : ${url}\n\n<article>\n${body}\n</article>`;
+};
+
+const parseAnswer = (json, model) => {
+  const { summary, keyPoints } = JSON.parse(json);
+  if (typeof summary !== 'string' || !summary.trim()) throw new Error('empty summary');
+  return { summary: summary.trim(), keyPoints: (keyPoints ?? []).map((p) => String(p).trim()).filter(Boolean), model };
+};
+
+export const aiSummaryEnabled = () => Boolean(process.env.OLLAMA_URL || process.env.ANTHROPIC_API_KEY);
+
+export const summarizeArticle = (input) =>
+  (process.env.OLLAMA_URL ? summarizeWithOllama(input) : summarizeWithClaude(input));
+
+// ── Local model (Ollama) ─────────────────────────────────────────────────────
+
+export async function summarizeWithOllama(input, {
+  baseUrl = process.env.OLLAMA_URL,
+  model = process.env.OLLAMA_MODEL || DEFAULT_LOCAL_MODEL,
+  fetchImpl = fetch
+} = {}) {
+  // OLLAMA_URL comes from the server config (the compose service), never from a feed
+  const r = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      stream: false,
+      format: SCHEMA,          // constrained to the JSON schema
+      think: false,            // reasoning models: answer directly, much faster on this GPU
+      options: { temperature: 0.2 },
+      messages: [
+        { role: 'system', content: SYSTEM },
+        { role: 'user', content: userMessage(input, MAX_LOCAL_INPUT_CHARS) }
+      ]
+    }),
+    // On the 4 GB card: ~20-30 s per summary, plus ~1 min the first time the model loads
+    signal: AbortSignal.timeout(120_000)
+  });
+  if (!r.ok) throw new Error(`Ollama HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  const data = await r.json();
+  if (data.done_reason === 'length') throw new Error('summary cut off (context length)');
+  return parseAnswer(data.message?.content ?? '', `${model} (local)`);
+}
+
+// Loading the model on the 4 GB card takes 1-2 min: do it at startup rather than on the
+// first click. A request without messages only loads it; OLLAMA_KEEP_ALIVE keeps it there.
+export async function warmUpLocalModel({ baseUrl = process.env.OLLAMA_URL, model = process.env.OLLAMA_MODEL || DEFAULT_LOCAL_MODEL } = {}) {
+  if (!baseUrl) return;
+  const started = Date.now();
+  try {
+    const r = await fetch(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages: [] }),
+      signal: AbortSignal.timeout(5 * 60_000)
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    console.log(`🧠 Veille: modèle local ${model} chargé en ${Math.round((Date.now() - started) / 1000)} s`);
+  } catch (err) {
+    console.warn(`⚠️  Veille: chargement du modèle local ${model} — ${err.message}`);
+  }
+}
+
+// ── Claude API ───────────────────────────────────────────────────────────────
 
 let defaultClient = null;
 // One retry, 20 s per attempt: the dashboard request waits for the answer
 const getClient = () => (defaultClient ??= new Anthropic({ timeout: 20_000, maxRetries: 1 }));
 
-export async function summarizeWithClaude({ title, url, text }, { client = getClient(), model = process.env.WATCH_SUMMARY_MODEL || DEFAULT_MODEL } = {}) {
-  const truncated = text.length > MAX_INPUT_CHARS;
-  const body = truncated ? `${text.slice(0, MAX_INPUT_CHARS)}\n\n[Article tronqué ici]` : text;
-
+export async function summarizeWithClaude(input, { client = getClient(), model = process.env.WATCH_SUMMARY_MODEL || DEFAULT_MODEL } = {}) {
   const response = await client.beta.messages.create({
     model,
     max_tokens: 16000,
@@ -43,13 +111,12 @@ export async function summarizeWithClaude({ title, url, text }, { client = getCl
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     system: SYSTEM,
-    messages: [{ role: 'user', content: `Titre : ${title}\nURL : ${url}\n\n<article>\n${body}\n</article>` }]
+    messages: [{ role: 'user', content: userMessage(input, MAX_INPUT_CHARS) }]
   });
 
   if (response.stop_reason === 'refusal') throw new Error(`refused (${response.stop_details?.category ?? 'no category'})`);
   if (response.stop_reason === 'max_tokens') throw new Error('summary cut off (max_tokens)');
   const textBlock = response.content.find((b) => b.type === 'text');
   if (!textBlock) throw new Error('no text in response');
-  const { summary, keyPoints } = JSON.parse(textBlock.text);
-  return { summary: summary.trim(), keyPoints: keyPoints.map((p) => p.trim()).filter(Boolean), model: response.model };
+  return parseAnswer(textBlock.text, response.model);
 }

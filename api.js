@@ -13,6 +13,7 @@ import os from 'os';
 import { google } from 'googleapis';
 import { ipAllowlist, authRoutes, requireAuth, sameOriginOnly } from './server/security.js';
 import { watchRoutes } from './server/watch.js';
+import { warmUpLocalModel } from './server/ai-summary.js';
 import { requestTimeout } from './server/timeout.js';
 
 const app = express();
@@ -1283,6 +1284,8 @@ app.post('/api/spotify/player/:action', async (req, res) => {
 
 // ============= TECH WATCH (Veille) =============
 watchRoutes(app, { dataDir: DATA_DIR });
+// Local summary model: load it now so the first "Envoyer vers Obsidian" doesn't wait for it
+setTimeout(() => void warmUpLocalModel(), 10_000).unref();
 
 // ============= SYSTEM STATUS =============
 // Checks active state of Docker, Tailscale and Real-Debrid
