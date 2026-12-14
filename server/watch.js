@@ -453,10 +453,11 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
       const out = await translate(markdown, { onProgress: (done, total) => progress.set(item.id, { done, total }) });
       if (!out.complete) console.warn(`⚠️  Veille: traduction interrompue de ${item.url} — ${out.error} (${out.translatedLines} lignes traduites)`);
       const translated = out.complete ? true : out.translatedLines > 0 ? 'partial' : false;
-      return { result: { markdown: out.markdown, truncated, translated }, complete: out.complete };
+      // incomplete: the page must not keep it, so a later click asks again
+      return { result: { markdown: out.markdown, truncated, translated, ...(out.complete ? {} : { incomplete: true }) }, complete: out.complete };
     } catch (err) {
       console.warn(`⚠️  Veille: traduction de ${item.url} — ${err.message}`);
-      return { result: { markdown, truncated, translated: false }, complete: false };
+      return { result: { markdown, truncated, translated: false, incomplete: true }, complete: false };
     } finally {
       progress.delete(item.id);
     }

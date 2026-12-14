@@ -443,7 +443,7 @@ export function WatchSection() {
   const [loaders] = useState(() => ({
     summary: createLoader<WatchSummary>('summary', 160_000),
     // Translating a long article on the local model takes several minutes
-    article: createLoader<WatchArticle>('article', 20 * 60_000, (a) => a?.translated !== 'partial'),
+    article: createLoader<WatchArticle>('article', 20 * 60_000, (a) => !a?.incomplete),
   }));
   const loadSummary = (id: string) => loaders.summary.load(id);
   const [obsidianState, setObsidianState] = useState<Record<string, ObsidianState>>({});

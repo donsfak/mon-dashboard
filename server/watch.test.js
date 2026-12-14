@@ -217,11 +217,11 @@ test('article route translates English articles, reports progress, keeps French 
     assert.deepEqual(await (await en).json(), { markdown: `FR: ${pages['https://example.com/en']}`, truncated: false, translated: true });
     assert.equal((await fetch(`${base}/1111111111111111/progress`)).status, 404);
     assert.deepEqual(await (await fetch(`${base}/2222222222222222`)).json(), { markdown: pages['https://example.com/fr'], truncated: false, translated: false });
-    assert.deepEqual(await (await fetch(`${base}/3333333333333333`)).json(), { markdown: pages['https://example.com/ko'], truncated: false, translated: false });
+    assert.deepEqual(await (await fetch(`${base}/3333333333333333`)).json(), { markdown: pages['https://example.com/ko'], truncated: false, translated: false, incomplete: true });
     // Model failed halfway: what was translated is kept, flagged as partial
-    assert.deepEqual(await (await fetch(`${base}/4444444444444444`)).json(), { markdown: 'FR partiel', truncated: false, translated: 'partial' });
+    assert.deepEqual(await (await fetch(`${base}/4444444444444444`)).json(), { markdown: 'FR partiel', truncated: false, translated: 'partial', incomplete: true });
     // Model down from the start: nothing translated, not presented as a translation
-    assert.deepEqual(await (await fetch(`${base}/5555555555555555`)).json(), { markdown: pages['https://example.com/none'], truncated: false, translated: false });
+    assert.deepEqual(await (await fetch(`${base}/5555555555555555`)).json(), { markdown: pages['https://example.com/none'], truncated: false, translated: false, incomplete: true });
   } finally {
     server.close();
   }
