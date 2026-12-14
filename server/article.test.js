@@ -62,3 +62,24 @@ test('falls back to the meta description, throws on an empty page', () => {
   assert.deepEqual(extractArticle(html, 'https://example.com/').summary, ['Only a description here.']);
   assert.throws(() => extractArticle('<html><body></body></html>', 'https://example.com/'), /no readable text/);
 });
+
+test('full article as Markdown: headings, absolute links and images, no decorative images', () => {
+  const { markdown, truncated } = extractArticle(PAGE.replace('<p>By someone</p>',
+    '<h2>Section <a href="#section">§</a></h2><p>See <a href="/docs">the docs</a>.</p><ul><li>One item</li></ul>'), 'https://example.com/news/post');
+  assert.equal(truncated, false);
+  assert.match(markdown, /^## Section$/m);   // permalink removed
+  assert.match(markdown, /^- One item$/m);
+  assert.match(markdown, /\[the docs\]\(https:\/\/example\.com\/docs\)/);
+  assert.match(markdown, /!\[How \\\[it\\\] works\]\(https:\/\/example\.com\/media\/diagram\.png\)/);
+  assert.doesNotMatch(markdown, /shields\.io|tiny\.png|camo\.example/);
+  assert.match(markdown, /First paragraph of the article/);
+  assert.match(markdown, /Third paragraph/);
+});
+
+test('very long articles are cut at a paragraph boundary', () => {
+  const para = '<p>' + 'A sentence that keeps going on and on about the topic. '.repeat(20) + '</p>';
+  const { markdown, truncated } = extractArticle(`<html><body><article>${para.repeat(60)}</article></body></html>`, 'https://example.com/');
+  assert.equal(truncated, true);
+  assert.ok(markdown.length <= 40_000);
+  assert.match(markdown, /topic\.$/);
+});

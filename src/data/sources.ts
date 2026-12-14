@@ -23,7 +23,8 @@ export function useSources() {
     qbittorrent:   usePolling<QbtStats>('/qbittorrent/stats', 10_000),
     ping:          usePolling<PingData>('/network/orange-ping', 30_000),
     spotify:       usePolling<SpotifyState>('/spotify/now-playing', 10_000, { delay: 300 }),
-    watch:         usePolling<WatchData>('/watch', 10 * 60_000, { delay: 1500 }),
+    // Cheap: the server answers from its cache and refreshes stale feeds in the background
+    watch:         usePolling<WatchData>('/watch', 45_000, { delay: 1500 }),
   };
 }
 
