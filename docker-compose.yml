@@ -131,6 +131,10 @@ services:
       # Veille: optional GitHub token (no scope needed) — 5000 API calls/h instead of 60
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
 
+      # Veille: AI summary of articles sent to Obsidian (optional — see .env.example)
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      WATCH_SUMMARY_MODEL: ${WATCH_SUMMARY_MODEL:-}
+
       # Weather (OpenWeatherMap)
       OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
       WEATHER_CITY: ${WEATHER_CITY:-}

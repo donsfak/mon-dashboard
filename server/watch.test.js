@@ -111,3 +111,41 @@ test('summary route: unreadable page → 502', async () => {
     server.close();
   }
 });
+
+const startWithAi = async (summarizeAi) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'watch-'));
+  const saved = [{ id: 'dddddddddddddddd', title: 'Saved', url: 'https://example.com/d', themes: [] }];
+  await writeFile(path.join(dir, 'watch-state.json'), JSON.stringify({ read: {}, saved }));
+  const app = express();
+  watchRoutes(app, {
+    dataDir: dir,
+    summarize: async () => ({ summary: ['Lead'], images: [], text: 'Full article text' }),
+    summarizeAi,
+    aiEnabled: () => true
+  });
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  return { server, url: `http://127.0.0.1:${server.address().port}/api/watch/summary/dddddddddddddddd` };
+};
+
+test('summary route adds the AI summary, never the full text', async () => {
+  const seen = [];
+  const { server, url } = await startWithAi(async (input) => { seen.push(input); return { summary: 'Résumé', keyPoints: ['A'], model: 'm' }; });
+  try {
+    const body = await (await fetch(url)).json();
+    assert.deepEqual(body, { summary: ['Lead'], images: [], ai: { summary: 'Résumé', keyPoints: ['A'], model: 'm' } });
+    assert.deepEqual(seen, [{ title: 'Saved', url: 'https://example.com/d', text: 'Full article text' }]);
+  } finally {
+    server.close();
+  }
+});
+
+test('summary route keeps the extract when the AI call fails', async () => {
+  const { server, url } = await startWithAi(async () => { throw new Error('API down'); });
+  try {
+    const res = await fetch(url);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { summary: ['Lead'], images: [] });
+  } finally {
+    server.close();
+  }
+});
