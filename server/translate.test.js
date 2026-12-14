@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupBlocks, isFrench, splitBlocks, translateMarkdown } from './translate.js';
+import { faithful, groupUnits, isFrench, splitBlocks, translateMarkdown, translationUnits } from './translate.js';
 
 test('detects French and English text', () => {
   assert.equal(isFrench('Le serveur est en panne et les utilisateurs ne peuvent pas se connecter.'), true);
@@ -13,9 +13,9 @@ test('blocks keep fenced code whole; code, images and separators are never sent'
   const para = (n) => `Paragraph ${n} ${'word '.repeat(150)}`.trim();
   const blocks = splitBlocks([para(1), '```bash\necho one\n\necho two\n```', '![d](https://example.com/d.png)', '---', para(2), para(3)].join('\n\n'));
   assert.equal(blocks[1], '```bash\necho one\n\necho two\n```');   // blank line inside the fence kept
-  const groups = groupBlocks(blocks);
-  assert.deepEqual(groups.flat(), [0, 4, 5]);
-  assert.ok(groups.every((g) => g.reduce((n, i) => n + blocks[i].length, 0) <= 1500 || g.length === 1));
+  const groups = groupUnits(translationUnits(blocks));
+  assert.deepEqual(groups.flat().map((u) => u.block), [0, 4, 5]);
+  assert.ok(groups.every((g) => g.reduce((n, u) => n + u.text.length, 0) <= 1500 || g.length === 1));
 });
 
 // Answers like the model: a JSON array, one entry per paragraph
@@ -51,4 +51,40 @@ test('a broken answer is retried once, then the group stays as is', async () => 
   const out = await translateMarkdown('One.\n\nTwo.', { chatText });
   assert.equal(calls, 2);
   assert.equal(out, 'One.\n\nTwo.');
+});
+
+test('a list is sent one item per entry, markers kept aside and put back', async () => {
+  const md = 'Key points\n\n- First item with 814 files\n- Second item\n  1. Nested step\n\n> Quoted line';
+  const { calls, chatText } = fakeModel((t) => `# FR(${t})`);   // the model adds a heading marker
+  const out = await translateMarkdown(md, { chatText });
+  assert.deepEqual(calls[0].texts, ['Key points', 'First item with 814 files', 'Second item', 'Nested step', 'Quoted line']);
+  assert.equal(out, 'FR(Key points)\n\n- FR(First item with 814 files)\n- FR(Second item)\n  1. FR(Nested step)\n\n> FR(Quoted line)');
+});
+
+test('a shifted answer fails the anchor check instead of swapping content', async () => {
+  // The model answers line 2 with line 3's content and vice versa
+  const chatText = async () => JSON.stringify({ traductions: ['Le modèle a analysé 814 fichiers.', 'Il a tourné 24 heures.', 'Il a trouvé 12 clés.'] });
+  const out = await translateMarkdown('It analyzed 814 files.\n\nIt found 12 keys.\n\nIt ran for 24 hours.', { chatText });
+  assert.equal(out, 'Le modèle a analysé 814 fichiers.\n\nIt found 12 keys.\n\nIt ran for 24 hours.');
+});
+
+test('faithful: URLs, inline code and numbers must survive', () => {
+  assert.equal(faithful('Run `ssh-keygen` first.', 'Lance d’abord `ssh-keygen`.'), true);
+  assert.equal(faithful('Run `ssh-keygen` first.', 'Lance d’abord la commande.'), false);
+  assert.equal(faithful('Run `ssh-keygen` first.', 'Lance d’abord **ssh-keygen**.'), true);   // formatting may change
+  assert.equal(faithful('See [docs](https://example.com/a).', 'Voir la [doc](https://example.com/a).'), true);
+  assert.equal(faithful('Covers 303 models.', 'Couvre des modèles.'), false);
+});
+
+test('lines rejected in a group get a second chance on their own', async () => {
+  const requests = [];
+  const chatText = async (system, user) => {
+    const texts = JSON.parse(user);
+    requests.push(texts);
+    // First pass: line 2 loses its number; alone, it is translated properly
+    return JSON.stringify({ traductions: texts.map((t) => (texts.length > 1 && t.includes('12') ? 'Il a trouvé des clés.' : `FR(${t})`)) });
+  };
+  const out = await translateMarkdown('Intro line.\n\nIt found 12 keys.', { chatText });
+  assert.equal(out, 'FR(Intro line.)\n\nFR(It found 12 keys.)');
+  assert.deepEqual(requests, [['Intro line.', 'It found 12 keys.'], ['It found 12 keys.']]);
 });
