@@ -10,7 +10,7 @@ import path from 'path';
 import { readFile, writeFile, rename } from 'fs/promises';
 import { XMLParser } from 'fast-xml-parser';
 import { THEMES, FEEDS, THEME_KEYWORDS, STACK } from './watch-config.js';
-import { summarize as defaultSummarize } from './article.js';
+import { readArticle as defaultReadArticle } from './article.js';
 import { aiSummaryEnabled, summarizeArticle } from './ai-summary.js';
 
 const UA = 'mediahub-dashboard/1.0 (personal tech watch)';
@@ -204,7 +204,7 @@ const latestRelease = async (p) => {
 
 // ── State ────────────────────────────────────────────────────────────────────
 
-export function watchRoutes(app, { dataDir, summarize = defaultSummarize, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled }) {
+export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled }) {
   const stateFile = path.join(dataDir, 'watch-state.json');
   const cache = new Map();                  // source id → { items, ok, fetchedAt, triedAt, error }
   let releases = { items: [], fetchedAt: 0, triedAt: 0 };
@@ -245,10 +245,13 @@ export function watchRoutes(app, { dataDir, summarize = defaultSummarize, summar
 
   const isStale = (entry, ttl) => !entry || Date.now() - (entry.ok ? entry.fetchedAt : entry.triedAt) > (entry.ok ? ttl : RETRY_AFTER_FAILURE);
 
-  const refresh = () => {
+  // force: the refresh button — every source not fetched in the last 2 minutes, whatever its TTL
+  // (a burst of clicks can't hammer the feeds or burn the GitHub quota)
+  const FORCED_MIN_AGE = 2 * MIN;
+  const refresh = ({ force = false } = {}) => {
     if (refreshing) return refreshing;
     refreshing = (async () => {
-      await Promise.allSettled(SOURCES.filter((s) => isStale(cache.get(s.id), s.ttl)).map(async (s) => {
+      await Promise.allSettled(SOURCES.filter((s) => isStale(cache.get(s.id), force ? Math.min(s.ttl, FORCED_MIN_AGE) : s.ttl)).map(async (s) => {
         try {
           cache.set(s.id, { items: await s.fetch(), ok: true, fetchedAt: Date.now() });
         } catch (err) {
@@ -309,26 +312,42 @@ export function watchRoutes(app, { dataDir, summarize = defaultSummarize, summar
     return all.filter((i) => keep.has(i.id));
   };
 
+  const sendWatch = (res) => {
+    const items = snapshot();
+    const visible = new Set([...items.map((i) => i.id), ...store.saved.map((i) => i.id)]);
+    res.json({
+      themes: THEMES,
+      items,
+      releases: releases.items,
+      read: Object.keys(store.read).filter((id) => visible.has(id)),
+      saved: store.saved,
+      sources: SOURCES.map((s) => {
+        const c = cache.get(s.id);
+        return { id: s.id, label: s.label, ok: Boolean(c?.ok), fetchedAt: c?.fetchedAt ? new Date(c.fetchedAt).toISOString() : null };
+      })
+    });
+  };
+
   app.get('/api/watch', async (req, res) => {
     try {
       // Only the very first request waits; afterwards stale sources refresh in the background
       await loaded;
       if (cache.size === 0) await refresh(); else void refreshInBackground();
-      const items = snapshot();
-      const visible = new Set([...items.map((i) => i.id), ...store.saved.map((i) => i.id)]);
-      res.json({
-        themes: THEMES,
-        items,
-        releases: releases.items,
-        read: Object.keys(store.read).filter((id) => visible.has(id)),
-        saved: store.saved,
-        sources: SOURCES.map((s) => {
-          const c = cache.get(s.id);
-          return { id: s.id, label: s.label, ok: Boolean(c?.ok), fetchedAt: c?.fetchedAt ? new Date(c.fetchedAt).toISOString() : null };
-        })
-      });
+      sendWatch(res);
     } catch (error) {
       console.error('Watch error:', error.message);
+      res.status(500).json({ error: 'Upstream service error' });
+    }
+  });
+
+  // Refresh button: fetch the sources now and answer with the new items
+  app.post('/api/watch/refresh', async (req, res) => {
+    try {
+      await loaded;
+      await refresh({ force: true });
+      sendWatch(res);
+    } catch (error) {
+      console.error('Watch refresh error:', error.message);
       res.status(500).json({ error: 'Upstream service error' });
     }
   });
@@ -352,11 +371,41 @@ export function watchRoutes(app, { dataDir, summarize = defaultSummarize, summar
     res.json({ ok: true });
   });
 
-  // Summary + images of an item's page, for the Obsidian note. The URL is the server's
-  // own copy of the item (never client data). The page is read here, then summarized by
-  // the local model or Claude (see ai-summary.js); the full text is never sent to the browser.
+  // ── Article for the Obsidian note: summary or full text ──────────────────────
+  // The URL is always the server's own copy of the item (never client data).
+
+  // One promise per item id, shared by concurrent requests. Complete results are kept a
+  // day; failures and partial results (summary without its AI part) 10 min, to retry soon.
+  const cachePerItem = () => {
+    const entries = new Map(); // id → { promise, at, ok }
+    return (id, build) => {
+      let entry = entries.get(id);
+      if (!entry || Date.now() - entry.at > (entry.ok === true ? DAY : entry.ok === false ? 10 * MIN : Infinity)) {
+        const built = build();
+        entry = { at: Date.now(), ok: null, promise: built.then((b) => b.result) };
+        built.then((b) => { entry.ok = b.complete; }, () => { entry.ok = false; });
+        entries.set(id, entry);
+        while (entries.size > 200) entries.delete(entries.keys().next().value); // drop the oldest
+      }
+      return entry.promise;
+    };
+  };
+  const DAY = 24 * 60 * MIN;
+  const pages = cachePerItem();
+  const summaries = cachePerItem();
+
+  // The page is read once for both uses
+  const readPage = (item) => pages(item.id, () => readArticle(item.url)
+    .then((result) => ({ result, complete: true }))
+    .catch((err) => {
+      console.warn(`⚠️  Veille: lecture de ${item.url} — ${err.message || err.code || err.name}`);
+      throw err;
+    }));
+
+  // Lead paragraphs + images, plus the AI summary (local model or Claude, see ai-summary.js).
+  // The full text only goes to the model, never to the browser.
   const buildSummary = async (item) => {
-    const { text, ...article } = await summarize(item.url);
+    const { text, markdown, truncated, ...article } = await readPage(item);
     if (!aiEnabled()) return { result: article, complete: true };
     try {
       return { result: { ...article, ai: await summarizeAi({ title: item.title, url: item.url, text }) }, complete: true };
@@ -366,31 +415,33 @@ export function watchRoutes(app, { dataDir, summarize = defaultSummarize, summar
     }
   };
 
-  // Kept a day; failures and summaries without the AI part only 10 min, to retry soon
-  const summaries = new Map(); // id → { promise, at, ok }
-  const SUMMARY_TTL = 24 * 60 * MIN;
+  const findItem = async (req, res) => {
+    if (!ID.test(req.params.id)) { res.status(400).json({ error: 'Invalid id' }); return null; }
+    await loaded;
+    const item = snapshot().find((i) => i.id === req.params.id) ?? store.saved.find((i) => i.id === req.params.id);
+    if (!item) res.status(404).json({ error: 'Unknown item' });
+    return item;
+  };
+
   app.get('/api/watch/summary/:id', async (req, res) => {
-    const { id } = req.params;
-    if (!ID.test(id)) return res.status(400).json({ error: 'Invalid id' });
     // Reading the page (10 s) then the model (local: up to 120 s; Claude: 20 s, one retry) exceeds the default 30 s
     res.setTimeout(150_000);
-    await loaded;
-    let entry = summaries.get(id);
-    if (!entry || Date.now() - entry.at > (entry.ok === true ? SUMMARY_TTL : entry.ok === false ? 10 * MIN : Infinity)) {
-      const item = snapshot().find((i) => i.id === id) ?? store.saved.find((i) => i.id === id);
-      if (!item) return res.status(404).json({ error: 'Unknown item' });
-      const built = buildSummary(item);
-      entry = { at: Date.now(), ok: null, promise: built.then((b) => b.result) };
-      built.then((b) => { entry.ok = b.complete; }, (err) => {
-        entry.ok = false;
-        console.warn(`⚠️  Veille: résumé de ${item.url} — ${err.message || err.code || err.name}`);
-      });
-      summaries.set(id, entry);
-      // Keep the cache small: drop the oldest entries
-      while (summaries.size > 200) summaries.delete(summaries.keys().next().value);
-    }
+    const item = await findItem(req, res);
+    if (!item) return;
     try {
-      res.json(await entry.promise);
+      res.json(await summaries(item.id, () => buildSummary(item)));
+    } catch {
+      res.status(502).json({ error: 'Article unreadable' });
+    }
+  });
+
+  // Whole article as Markdown (cut at a paragraph past ~40k characters)
+  app.get('/api/watch/article/:id', async (req, res) => {
+    const item = await findItem(req, res);
+    if (!item) return;
+    try {
+      const { markdown, truncated } = await readPage(item);
+      res.json({ markdown, truncated });
     } catch {
       res.status(502).json({ error: 'Article unreadable' });
     }

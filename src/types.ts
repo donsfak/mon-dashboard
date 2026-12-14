@@ -163,6 +163,9 @@ export type WatchSummary = {
   ai?: { summary: string; keyPoints: string[]; model: string };
 };
 
+// GET /api/watch/article/:id — the whole article as Markdown (cut past ~40k characters)
+export type WatchArticle = { markdown: string; truncated: boolean };
+
 export type WatchData = {
   themes: { id: string; label: string }[];
   items: WatchItem[];
