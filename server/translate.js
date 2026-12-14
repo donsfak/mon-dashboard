@@ -143,10 +143,12 @@ export async function translateMarkdown(markdown, { onProgress = () => {}, chatT
   });
 
   for (const [g, group] of groups.entries()) {
-    const translations = (await request(group.map((u) => u.text), 0.2)) ?? (await request(group.map((u) => u.text), 0));
-    // Rejected lines (dropped or shifted content) get a second chance, on their own
-    const left = apply(group, translations);
-    if (left.length && left.length < group.length) apply(left, await request(left.map((u) => u.text), 0));
+    const translations = await request(group.map((u) => u.text), 0.2);
+    // Rejected lines get a second chance, each on its own: a one-entry request can't be
+    // shifted, and a line the model keeps splitting doesn't sink the others. This covers
+    // a whole group rejected because the model returned the wrong number of entries
+    // (retrying the whole group instead repeats the same mistake at the same cost).
+    for (const unit of apply(group, translations)) apply([unit], await request([unit.text], 0));
     onProgress(g + 1, groups.length);
   }
   return lines.map((l) => l.join('\n')).join('\n\n');
