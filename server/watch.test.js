@@ -268,8 +268,8 @@ test('summary priority: prefetch waits its turn, a click goes first and promotes
     assert.equal(seen['9999999999999999'].priority, 1);
     assert.deepEqual(promoted.at(-1), 'summary:9999999999999999');   // and promoted if already queued
 
-    // The 7777… summary is cached now; once built, the wanted priority is forgotten
-    assert.equal((await fetch(`${base}/7777777777777777?prefetch=1`)).status, 200);
+    // A click served from the cache still answers normally
+    assert.equal((await fetch(`${base}/8888888888888888`)).status, 200);
   } finally {
     server.close();
   }
