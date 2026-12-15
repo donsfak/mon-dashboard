@@ -136,6 +136,47 @@ const isSmall = (img) => ['width', 'height'].some((a) => {
   return Number.isFinite(v) && v < 150;
 });
 
+// Ads and sponsor callouts inside an article (BleepingComputer: a "fl_ad" block mid-article, an
+// "article-callout" webinar invitation at the end), else the summary sums them up or comments on
+// them. Told apart without knowing the ad's text: a class that says so, or a small block whose
+// every link carries campaign tracking to another organization (an advertiser).
+const PROMO_CLASS = /(?:^|[\s_-])(?:ads?|advert\w*|sponsor\w*|promo\w*)(?:$|[\s_-])/i;
+const TRACKED = /[?&](?:utm_[a-z]+|mc_cid|mkt_tok)=/i;
+// Hosts of one organization share a name: gemini.google and one.google.com are both Google's,
+// so a tracked link between them is the site's own navigation, not an advertiser's
+const GENERIC_LABELS = new Set(['www', 'm', 'com', 'net', 'org', 'io', 'co', 'ai', 'app', 'dev', 'uk', 'fr', 'de', 'eu', 'us', 'blog', 'news', 'en', 'go']);
+const names = (host) => host.toLowerCase().split('.').filter((l) => l && !GENERIC_LABELS.has(l));
+const sameOrganization = (a, b) => names(a).some((n) => names(b).includes(n));
+// An ad is a short block: a heading, a line or two, a link. One holding the article's title or
+// several real paragraphs is the article itself, whatever its name ("ad-free-layout"…).
+const PROMO_MAX_CHARS = { byClass: 1500, byLinks: 600 };
+const holdsArticle = (el) => Boolean(el.querySelector('h1, article'))
+  || [...el.querySelectorAll('p')].filter((p) => clean(p.textContent).length >= 100).length > 1;
+
+const isPromo = (el, pageHost) => {
+  if (holdsArticle(el)) return false;
+  const length = clean(el.textContent).length;
+  const named = PROMO_CLASS.test(el.getAttribute('class') || '') || PROMO_CLASS.test(el.getAttribute('id') || '');
+  if (named) return length <= PROMO_MAX_CHARS.byClass;
+  const links = [...el.querySelectorAll('a[href]')];
+  if (links.length === 0 || length > PROMO_MAX_CHARS.byLinks) return false;
+  return links.every((a) => {
+    try {
+      const u = new URL(a.getAttribute('href'), `https://${pageHost}/`);
+      return TRACKED.test(u.search) && !sameOrganization(u.hostname, pageHost);
+    } catch { return false; }
+  });
+};
+
+export const removePromos = (document, pageUrl) => {
+  let pageHost = '';
+  try { pageHost = new URL(pageUrl).hostname.replace(/^www\./, ''); } catch { /* relative page: hosts not compared */ }
+  // Outermost first: once a block goes, what it held goes with it
+  for (const el of [...document.querySelectorAll('div, aside, section, figure')]) {
+    if (el.isConnected !== false && isPromo(el, pageHost)) el.remove();
+  }
+};
+
 // { summary: [lead paragraphs], images: [{ url, alt }], text: full article text (for the AI
 // summary) } — throws when the page has no readable text
 export function extractArticle(html, pageUrl) {
@@ -144,6 +185,7 @@ export function extractArticle(html, pageUrl) {
   // Read before Readability, which rewrites the document
   const cover = meta('og:image') || meta('twitter:image');
   const description = meta('og:description') || meta('description') || meta('twitter:description');
+  removePromos(document, pageUrl);
 
   const article = new Readability(document, { charThreshold: 300 }).parse();
   const { document: content } = parseHTML(`<!doctype html><html><body>${article?.content ?? ''}</body></html>`);

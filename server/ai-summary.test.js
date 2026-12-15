@@ -76,6 +76,8 @@ test('local model: French summary in plain Markdown, no JSON schema, thinking of
   assert.ok(body.options.num_predict > 0);
   assert.match(body.messages[0].content, /français/);
   assert.match(body.messages[0].content, /## Points clés/);
+  // Ads mixed with the article: neither summed up nor commented on
+  assert.match(body.messages[0].content, /Ignore les publicités/);
   // Cut to fit the 8k-token context
   assert.ok(body.messages[1].content.length < 21_000);
   assert.match(body.messages[1].content, /\[Article tronqué ici\]/);
