@@ -42,3 +42,6 @@ coverage
 # Logs
 logs
 *.log
+
+# Test data
+server/fixtures
