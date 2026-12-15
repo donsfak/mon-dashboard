@@ -1,5 +1,5 @@
-// Tech watch configuration — themes, RSS/Atom feeds and the stack to follow.
-// Add a feed or a project here; server/watch.js does the rest.
+// Tech watch configuration — themes and RSS/Atom feeds.
+// Add a feed here; server/watch.js does the rest.
 
 export const THEMES = [
   { id: 'data-ia',       label: 'Data & IA' },
@@ -49,26 +49,3 @@ export const THEME_KEYWORDS = {
   'blockchain':    /\b(bitcoin|btc|ethereum|eth|crypto(currency|currencies|monnaies?)?|blockchain|defi|nft|solana|web3|stablecoins?)\b/i,
   'cryptographie': /\b(cryptograph\w*|encryption|chiffrement|post[- ]quantum|pqc|tls|ciphers?|zero[- ]knowledge|zk-?\w*|elliptic|rsa|aes|homomorphic)\b/i,
 };
-
-// Projects whose latest stable release is followed in "Ma stack".
-// `tag` filters release tags in monorepos (default: tags starting with a version number).
-export const STACK = [
-  { name: 'React',          logo: 'react',      github: 'facebook/react' },
-  { name: 'Vite',           logo: 'vite',       github: 'vitejs/vite', tag: /^v\d/ },
-  { name: 'Node.js',        logo: 'nodejs',     github: 'nodejs/node' },
-  { name: 'TypeScript',     logo: 'typescript', github: 'microsoft/TypeScript' },
-  { name: 'Tailwind CSS',   logo: 'tailwind',   github: 'tailwindlabs/tailwindcss' },
-  { name: 'Express',        logo: 'express',    github: 'expressjs/express' },
-  { name: 'Python',         logo: 'python',     endoflife: 'python' },
-  { name: 'pandas',         logo: 'pandas',     github: 'pandas-dev/pandas' },
-  { name: 'PyTorch',        logo: 'pytorch',    github: 'pytorch/pytorch' },
-  { name: 'JupyterLab',     logo: 'jupyter',    github: 'jupyterlab/jupyterlab' },
-  { name: 'Docker Engine',  logo: 'docker',     github: 'moby/moby', tag: /^docker-v\d/ },
-  { name: 'Docker Compose', logo: 'docker',     github: 'docker/compose' },
-  { name: 'VS Code',        logo: 'vscode',     github: 'microsoft/vscode' },
-  { name: 'Flutter',        logo: 'flutter',    flutter: true },
-  { name: 'Kotlin',         logo: 'kotlin',     github: 'JetBrains/kotlin' },
-  { name: 'Jellyfin',       logo: 'jellyfin',   github: 'jellyfin/jellyfin' },
-  { name: 'Tailscale',      logo: 'tailscale',  github: 'tailscale/tailscale' },
-  { name: 'Portainer',      logo: 'portainer',  github: 'portainer/portainer' },
-];

@@ -19,6 +19,3 @@ export const THEME_DOT: Record<string, string> = {
   'blockchain':    'bg-orange-400',
   'cryptographie': 'bg-violet-300',
 };
-
-// A release published less than this long ago is flagged "Nouveau"
-export const NEW_RELEASE_DAYS = 7;

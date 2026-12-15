@@ -57,8 +57,8 @@ export async function summarizeWithOllama(input, {
   model = process.env.OLLAMA_MODEL || DEFAULT_LOCAL_MODEL,
   fetchImpl = fetch,
   queue = onLocalModel,
-  // A summary someone asked for goes before the next line of a translation; one the page
-  // only prefetched (article opened or saved) waits its turn behind it
+  // A summary someone asked for goes before the ones the page only prefetched
+  // (article opened or saved)
   priority = PRIORITY.interactive,
   key                       // lets the route promote it if someone asks for it meanwhile
 } = {}) {
@@ -109,57 +109,6 @@ export async function warmUpLocalModel({ baseUrl = process.env.OLLAMA_URL, model
   } catch (err) {
     console.warn(`⚠️  Veille: chargement du modèle local ${model} — ${err.message}`);
   }
-}
-
-// The model answered, but the answer can't be used (cut off, refused): worth retrying
-// with less text. Any other error from chatText means the model itself failed.
-export class AnswerError extends Error {}
-
-const withoutArraySizes = (schema) => JSON.parse(JSON.stringify(schema, (k, v) => (k === 'minItems' || k === 'maxItems' ? undefined : v)));
-
-// Plain-text answer from the configured model (local first, else Claude), e.g. a translation
-export async function chatText(system, user, {
-  baseUrl = process.env.OLLAMA_URL,
-  model = process.env.OLLAMA_MODEL || DEFAULT_LOCAL_MODEL,
-  fetchImpl = fetch,
-  client,
-  temperature = 0.2,  // local model only (recent Claude models take no sampling settings)
-  format,             // JSON schema the answer must follow (then returned as a JSON string)
-  timeoutMs = 180_000, // ~12 s per 1000 characters on the 4 GB card: callers size it
-  queue = onLocalModel
-} = {}) {
-  if (baseUrl) {
-    // Background work (a translation): a summary someone waits for goes first
-    const data = await queue(async () => {
-      const r = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model, stream: false, think: false, options: { temperature }, ...(format ? { format } : {}),
-          messages: [{ role: 'system', content: system }, { role: 'user', content: user }]
-        }),
-        // Created inside the queued call: time spent waiting in the queue doesn't count
-        signal: AbortSignal.timeout(timeoutMs)
-      });
-      if (!r.ok) throw new Error(`Ollama HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
-      return r.json();
-    }, { priority: PRIORITY.background });
-    if (data.done_reason === 'length') throw new AnswerError('answer cut off (context length)');
-    return data.message?.content ?? '';
-  }
-  const response = await (client ?? getClient()).beta.messages.create({
-    model: process.env.WATCH_SUMMARY_MODEL || DEFAULT_MODEL,
-    max_tokens: 16000,
-    // Structured outputs don't support array sizes: the caller checks them
-    output_config: { effort: 'low', ...(format ? { format: { type: 'json_schema', schema: withoutArraySizes(format) } } : {}) },
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    system,
-    messages: [{ role: 'user', content: user }]
-  }, { timeout: timeoutMs });
-  if (response.stop_reason === 'refusal') throw new AnswerError(`refused (${response.stop_details?.category ?? 'no category'})`);
-  if (response.stop_reason === 'max_tokens') throw new AnswerError('answer cut off (max_tokens)');
-  return response.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
 }
 
 // ── Claude API ───────────────────────────────────────────────────────────────

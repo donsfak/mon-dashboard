@@ -11,15 +11,12 @@ import net from 'net';
 import zlib from 'zlib';
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
-import TurndownService from 'turndown';
 
 const MAX_BYTES = 3 * 1024 * 1024;
 const TIMEOUT_MS = 10000;
 const MAX_REDIRECTS = 4;
 const SUMMARY_CHARS = 1200;   // lead paragraphs kept, about a screen of text
 const MAX_IMAGES = 4;
-// Full article in the note: past this, the obsidian:// link gets too long for the OS
-const MAX_MARKDOWN_CHARS = 40_000;
 // Some sites refuse unknown agents; this is a reader fetching one page on a click
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
@@ -112,36 +109,6 @@ export async function fetchPage(rawUrl) {
   throw new Error('too many redirects');
 }
 
-// ── Full article as Markdown ─────────────────────────────────────────────────
-
-const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-', emDelimiter: '*' });
-// Figures keep their caption as an italic line under the image
-turndown.addRule('figcaption', { filter: 'figcaption', replacement: (text) => (text.trim() ? `\n\n*${text.trim()}*\n\n` : '') });
-
-const toMarkdown = (content, pageUrl) => {
-  const absolute = (raw) => { try { return new URL(raw, pageUrl).href; } catch { return null; } };
-  for (const img of [...content.querySelectorAll('img')]) {
-    const url = imageUrl(img, pageUrl);
-    // Lazy-loaded, decorative or tiny images would show as broken or noisy in the note
-    if (!url || isSmall(img) || DECORATIVE.test(url) || DECORATIVE_ALT.test(img.getAttribute('alt') || '')) img.remove();
-    else img.setAttribute('src', url);
-  }
-  for (const a of [...content.querySelectorAll('a[href]')]) {
-    // Heading permalinks ("§", "#", "¶", or an empty icon link) are noise in a note
-    if (/#/.test(a.getAttribute('href')) && /^[§#¶🔗]?$/u.test(clean(a.textContent))) { a.remove(); continue; }
-    const href = absolute(a.getAttribute('href'));
-    if (href && /^https?:/.test(href)) a.setAttribute('href', href); else a.removeAttribute('href');
-  }
-  let markdown = turndown.turndown(content.body.innerHTML)
-    .replace(/^(\s*)([-*+]|\d+\.) {2,}/gm, '$1$2 ')   // "-   item" → "- item"
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  const truncated = markdown.length > MAX_MARKDOWN_CHARS;
-  // Cut at a paragraph boundary
-  if (truncated) markdown = markdown.slice(0, markdown.lastIndexOf('\n\n', MAX_MARKDOWN_CHARS)).trim();
-  return { markdown, truncated };
-};
-
 // ── Extraction ───────────────────────────────────────────────────────────────
 
 const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
@@ -169,8 +136,8 @@ const isSmall = (img) => ['width', 'height'].some((a) => {
   return Number.isFinite(v) && v < 150;
 });
 
-// { summary: [lead paragraphs], images: [{ url, alt }], text: full article text, markdown: full article,
-//   truncated } — throws when the page has no readable text
+// { summary: [lead paragraphs], images: [{ url, alt }], text: full article text (for the AI
+// summary) } — throws when the page has no readable text
 export function extractArticle(html, pageUrl) {
   const { document } = parseHTML(html);
   const meta = (name) => clean(document.querySelector(`meta[property="${name}"], meta[name="${name}"]`)?.getAttribute('content'));
@@ -206,15 +173,13 @@ export function extractArticle(html, pageUrl) {
     if (!isSmall(img)) add(imageUrl(img, pageUrl), img.getAttribute('alt'));
   }
 
-  const markdown = toMarkdown(content, pageUrl);
-
   // Full text for the AI summary: paragraphs keep their breaks, falls back to what was extracted
   const BLOCKS = 'p, li, h2, h3, h4, pre, blockquote';
   const text = [...content.querySelectorAll(BLOCKS)]
     .filter((e) => !e.parentElement?.closest(BLOCKS)) // outermost only: a <p> inside an <li> isn't repeated
     .map((e) => clean(e.textContent)).filter(Boolean).join('\n\n')
     || summary.join('\n\n');
-  return { summary, images, text, ...markdown };
+  return { summary, images, text };
 }
 
 // "Ask HN" / "Show HN" posts have no article: their text comes from the HN API
@@ -227,10 +192,10 @@ const hnPost = async (id) => {
   const { document } = parseHTML(`<!doctype html><html><body><p>${text || ''}</p></body></html>`);
   const summary = [...document.querySelectorAll('p')].map((p) => clean(p.textContent)).filter(Boolean);
   if (summary.length === 0) throw new Error('no readable text');
-  return { summary, images: [], text: summary.join('\n\n'), markdown: summary.join('\n\n'), truncated: false };
+  return { summary, images: [], text: summary.join('\n\n') };
 };
 
-// { summary, images, text, markdown, truncated } of a Veille item's page
+// { summary, images, text } of a Veille item's page
 export async function readArticle(url) {
   const hn = url.match(HN_ITEM);
   if (hn) return hnPost(hn[1]);

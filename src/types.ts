@@ -147,37 +147,17 @@ export type WatchItem = {
   savedAt?: string;
 };
 
-export type WatchRelease = {
-  name: string;
-  logo: string;
-  version: string;
-  publishedAt: string | null;
-  url: string;
-};
-
-// GET /api/watch/summary/:id — lead paragraphs and images of the item's page,
-// plus Claude's French summary when the server has an API key
+// GET /api/watch/summary/:id — lead paragraphs and images of the item's page, plus the AI
+// summary in French (local model or Claude) when one is available
 export type WatchSummary = {
   summary: string[];
   images: { url: string; alt: string }[];
   ai?: { summary: string; keyPoints: string[]; model: string };
 };
 
-// GET /api/watch/article/:id — the whole article as Markdown, in French (cut past ~40k characters)
-// translated: 'partial' when the model stopped midway (the rest is in the original language)
-// incomplete: the translation failed or stopped midway — the page asks again next time
-export type WatchArticle = {
-  markdown: string;
-  truncated: boolean;
-  translated?: boolean | 'partial';
-  lines?: { translated: number; total: number };   // lines translated / lines to translate
-  incomplete?: boolean;
-};
-
 export type WatchData = {
   themes: { id: string; label: string }[];
   items: WatchItem[];
-  releases: WatchRelease[];
   read: string[];
   saved: WatchItem[];
   sources: { id: string; label: string; ok: boolean; fetchedAt: string | null }[];

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chatText, summarizeWithClaude, summarizeWithOllama } from './ai-summary.js';
+import { summarizeWithClaude, summarizeWithOllama } from './ai-summary.js';
 
 // Records the request and answers like the Messages API
 const fakeClient = (response) => {
@@ -83,24 +83,11 @@ test('local model: errors and empty answers are not summaries', async () => {
   await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: empty.fetchImpl }), /empty summary/);
 });
 
-test('chatText: schema sent to Ollama as is, to Claude without array sizes', async () => {
-  const format = { type: 'object', properties: { t: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 2 } } };
-  const local = fakeOllama({ done_reason: 'stop', message: { content: '{"t":["a","b"]}' } });
-  assert.equal(await chatText('S', 'U', { baseUrl: 'http://o', fetchImpl: local.fetchImpl, format, temperature: 0 }), '{"t":["a","b"]}');
-  assert.deepEqual(local.calls[0].body.format, format);
-  assert.equal(local.calls[0].body.options.temperature, 0);
-
-  const client = fakeClient(reply({ t: ['a', 'b'] }));
-  await chatText('S', 'U', { baseUrl: '', client, format });
-  assert.deepEqual(client.calls[0].output_config.format.schema.properties.t, { type: 'array', items: { type: 'string' } });
-});
-
-test('local calls go through the model queue: summaries interactive, translations background', async () => {
-  const priorities = [];
-  const queue = (fn, { priority }) => { priorities.push(priority); return fn(); };
-  const summary = fakeOllama({ done_reason: 'stop', message: { content: JSON.stringify({ summary: 'S.', keyPoints: [] }) } });
-  await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: summary.fetchImpl, queue });
-  const chat = fakeOllama({ done_reason: 'stop', message: { content: 'ok' } });
-  await chatText('S', 'U', { baseUrl: 'http://o', fetchImpl: chat.fetchImpl, queue });
-  assert.deepEqual(priorities, [1, 0]);   // PRIORITY.interactive, PRIORITY.background
+test('local summaries go through the model queue: asked for → interactive, prefetch → background', async () => {
+  const calls = [];
+  const queue = (fn, { priority, key }) => { calls.push({ priority, key }); return fn(); };
+  const answer = { done_reason: 'stop', message: { content: JSON.stringify({ summary: 'S.', keyPoints: [] }) } };
+  await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: fakeOllama(answer).fetchImpl, queue });
+  await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: fakeOllama(answer).fetchImpl, queue, priority: 0, key: 'summary:abc' });
+  assert.deepEqual(calls, [{ priority: 1, key: undefined }, { priority: 0, key: 'summary:abc' }]);   // PRIORITY.interactive, PRIORITY.background
 });

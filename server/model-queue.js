@@ -3,8 +3,8 @@
 // Ollama runs one request at a time on the 4 GB card (measured: a second request waits for
 // the first to finish), and the dashboard is its only client. Queuing here rather than in
 // Ollama means a call's timeout starts when the model actually works on it — not while it
-// waits behind a 40 s translation group — and lets interactive work go first: a summary
-// (someone is waiting for it) is served before the next line of a translation.
+// waits behind other summaries — and lets interactive work go first: a summary someone
+// asked for is served before the ones the page only prefetched.
 
 export const PRIORITY = { background: 0, interactive: 1 };
 
