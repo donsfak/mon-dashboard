@@ -134,6 +134,11 @@ test('parseMarkdownAnswer: the variants a model may write keep the summary and e
     ['lone bullet marker', `## Résumé\n${S}\n\n## Points clés\n- A\n- B\n- C\n-`, abc],
     ['points on the title line', `## Résumé\n${S}\n\nPoints clés : A ; B ; C`, abc],
     ['bold inline title', `## Résumé\n${S}\n\n**Points clés :** A ; B ; C`, abc],
+    ['## Sources after the list', `## Résumé\n${S}\n\n## Points clés\n- A\n- B\n- C\n\n## Sources\n- https://example.com/a\n- [Article](https://example.com/b)`, abc],
+    ['bold section after the list', `## Résumé\n${S}\n\n## Points clés\n- A\n- B\n- C\n\n**Pour aller plus loin**\n- Lire la doc`, abc],
+    ['### Sources under the list', `## Résumé\n${S}\n\n## Points clés\n- A\n- B\n- C\n### Sources\n- https://x.y`, abc],
+    ['bold list title, ### groups', `## Résumé\n${S}\n\n**Points clés**\n### Impact\n- A\n### Mesures\n- B\n- C`, abc],
+    ['a point that is only a link', `## Résumé\n${S}\n\n## Points clés\n- A\n- https://example.com\n- B\n- C`, abc],
     ['runaway list', `## Résumé\n${S}\n\n## Points clés\n${Array.from({ length: 12 }, (_, i) => `- P${i}`).join('\n')}`, Array.from({ length: 8 }, (_, i) => `P${i}`)]
   ];
   for (const [name, text, keyPoints] of variants) {
