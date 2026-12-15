@@ -118,7 +118,16 @@ test('parseMarkdownAnswer: the variants a model may write keep the summary and e
     ['nested bullet', `## Résumé\n${S}\n\n## Points clés\n- A\n  - détail de A\n- B\n- C`, ['A — détail de A', 'B', 'C']],
     ['all bullets indented', `## Résumé\n${S}\n\n## Points clés\n  - A\n  - B\n  - C`, abc],
     ['comment after the list', `## Résumé\n${S}\n\n## Points clés\n- A\n- B\n\nCes points résument l’article.`, ['A', 'B']],
-    ['summary in bullets', `## Résumé\n- Le patch sort.\n- Il corrige la faille.\n\n## Points clés\n- A\n- B\n- C`, abc]
+    ['summary in bullets', `## Résumé\n- Le patch sort.\n- Il corrige la faille.\n\n## Points clés\n- A\n- B\n- C`, abc],
+    ['comment right under the list', `## Résumé\n${S}\n\n## Points clés\n- A\n- B\n- C\nCes points résument l’article.`, abc],
+    ['unindented continuation', `## Résumé\n${S}\n\n## Points clés\n- A qui\net continue\n- B\n- C`, ['A qui et continue', 'B', 'C']],
+    ['summary in bullets, untitled list', `## Résumé\n- Le patch sort.\n- Il corrige la faille.\n\n- A\n- B\n- C`, abc],
+    ['bold title with more words', `**Résumé de l’article**\n${S}\n\n## Points clés\n- A\n- B\n- C`, abc],
+    ['tab then spaces', `## Résumé\n${S}\n\n## Points clés\n\t- A\n  - B\n  - C`, abc],
+    ['key points first', `## Points clés\n- A\n- B\n- C\n\n## Résumé\n${S}`, abc],
+    ['bold group labels', `## Résumé\n${S}\n\n## Points clés\n**Impact**\n- A\n**Mesures**\n- B\n- C`, abc],
+    ['untitled list right under the paragraph', `## Résumé\n${S}\n- A\n- B\n- C`, abc],
+    ['runaway list', `## Résumé\n${S}\n\n## Points clés\n${Array.from({ length: 12 }, (_, i) => `- P${i}`).join('\n')}`, Array.from({ length: 8 }, (_, i) => `P${i}`)]
   ];
   for (const [name, text, keyPoints] of variants) {
     assert.deepEqual(parseMarkdownAnswer(text), { summary: S, keyPoints }, name);
