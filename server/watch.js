@@ -1,5 +1,5 @@
 // Tech watch ("Veille") — aggregates RSS/Atom feeds, Hacker News, GitHub
-// trending, Hugging Face daily papers and the latest releases of the stack.
+// trending and Hugging Face daily papers.
 //
 // Every source is fetched on its own schedule, in the background, and keeps
 // its last good items when it fails, so one broken feed never empties the page.
@@ -9,11 +9,10 @@ import crypto from 'crypto';
 import path from 'path';
 import { readFile, writeFile, rename } from 'fs/promises';
 import { XMLParser } from 'fast-xml-parser';
-import { THEMES, FEEDS, THEME_KEYWORDS, STACK } from './watch-config.js';
+import { THEMES, FEEDS, THEME_KEYWORDS } from './watch-config.js';
 import { readArticle as defaultReadArticle } from './article.js';
 import { aiSummaryEnabled, promoteSummary, summarizeArticle } from './ai-summary.js';
 import { PRIORITY } from './model-queue.js';
-import { isFrench, translateMarkdown as defaultTranslate } from './translate.js';
 
 const UA = 'mediahub-dashboard/1.0 (personal tech watch)';
 const MIN = 60 * 1000;
@@ -165,61 +164,21 @@ const hfPapers = {
 
 const SOURCES = [hackerNews, githubTrending, hfPapers, ...FEEDS.map(feedSource)];
 
-// ── Stack releases ───────────────────────────────────────────────────────────
-
-const RELEASES_TTL = 6 * 60 * MIN;
-// Pre-release markers as whole words ("v2.0.0-rc1", "Beta 3"), so "March" or "DevTools" don't match
-const UNSTABLE = /(?<![a-z])(alpha|beta|rc|pre|preview|next|nightly|canary|dev|insiders?)(?![a-z])/i;
-export const isUnstable = (release) => UNSTABLE.test(`${release.tag_name} ${release.name || ''}`);
-const DEFAULT_TAG = /^v?\d/;
-const cleanVersion = (tag) => String(tag).replace(/^[^\d]*/, '');
-const semverParts = (v) => cleanVersion(v).split(/[.+-]/).map((n) => parseInt(n, 10) || 0);
-const newerFirst = (a, b) => {
-  const [x, y] = [semverParts(a), semverParts(b)];
-  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((y[i] ?? 0) !== (x[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
-  return 0;
-};
-
-const latestRelease = async (p) => {
-  if (p.github) {
-    const list = await getJson(`https://api.github.com/repos/${p.github}/releases?per_page=20`, ghHeaders());
-    // Projects such as Node.js publish several lines at once: highest stable version wins
-    const stable = list
-      .filter((r) => !r.draft && !r.prerelease && (p.tag || DEFAULT_TAG).test(r.tag_name) && !isUnstable(r))
-      .sort((a, b) => newerFirst(a.tag_name, b.tag_name));
-    const r = stable[0];
-    if (!r) throw new Error('no stable release');
-    return { version: cleanVersion(r.tag_name), publishedAt: r.published_at, url: r.html_url };
-  }
-  if (p.endoflife) {
-    const d = await getJson(`https://endoflife.date/api/v1/products/${p.endoflife}`);
-    const latest = d.result.releases[0].latest;
-    return { version: latest.name, publishedAt: toIso(latest.date), url: latest.link || `https://endoflife.date/${p.endoflife}` };
-  }
-  if (p.flutter) {
-    const d = await getJson('https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json');
-    const r = d.releases.find((x) => x.hash === d.current_release.stable);
-    return { version: r.version, publishedAt: toIso(r.release_date), url: `https://docs.flutter.dev/release/release-notes` };
-  }
-  throw new Error('no release source');
-};
-
 // ── State ────────────────────────────────────────────────────────────────────
 
-export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled, translate = defaultTranslate, promoteAi = promoteSummary }) {
+export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled, promoteAi = promoteSummary }) {
   const stateFile = path.join(dataDir, 'watch-state.json');
   const cache = new Map();                  // source id → { items, ok, fetchedAt, triedAt, error }
-  let releases = { items: [], fetchedAt: 0, triedAt: 0 };
-  // read: id → timestamp. releases is persisted too: GitHub allows 60 unauthenticated
-  // calls per hour, and refetching 17 projects on every container restart burns it
-  let store = { read: {}, saved: [], releases: null };
+  // read: id → timestamp
+  let store = { read: {}, saved: [] };
   let refreshing = null;
 
   // Every handler waits for this, so nothing is written before the saved state is loaded
   const loaded = readFile(stateFile, 'utf8')
     .then((raw) => {
-      store = { read: {}, saved: [], releases: null, ...JSON.parse(raw) };
-      if (store.releases?.items?.length) releases = { ...store.releases, triedAt: 0 };
+      // "releases" (the former "Ma stack" tab) is dropped from older files on the next save
+      const { read = {}, saved = [] } = JSON.parse(raw);
+      store = { read, saved };
     })
     .catch(async (err) => {
       if (err.code === 'ENOENT') return; // first run
@@ -266,32 +225,12 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
           console.warn(`⚠️  Veille: ${s.label} — ${err.message}`);
         }
       }));
-
-      if (isStale({ ...releases, ok: releases.fetchedAt > 0 }, RELEASES_TTL)) {
-        const results = await Promise.allSettled(STACK.map(latestRelease));
-        const items = STACK.map((p, i) => {
-          const prev = releases.items.find((r) => r.name === p.name);
-          if (results[i].status === 'rejected') {
-            console.warn(`⚠️  Veille: version de ${p.name} — ${results[i].reason?.message}`);
-            return prev ?? null;
-          }
-          return { name: p.name, logo: `/icons/${p.logo}.svg`, ...results[i].value };
-        }).filter(Boolean);
-        // Some projects failed (e.g. GitHub rate limit): try those again in 5 min, not 6 h
-        const failed = results.some((r) => r.status === 'rejected');
-        const fetchedAt = items.length === 0 ? 0 : failed ? Date.now() - RELEASES_TTL + RETRY_AFTER_FAILURE : Date.now();
-        releases = { items, fetchedAt, triedAt: Date.now() };
-        await loaded;
-        store.releases = { items, fetchedAt };
-        // Releases are cached in memory either way: a failed save only costs a refetch after restart
-        await persist().catch((err) => console.error(`❌ Veille: saving state failed — ${err.message}`));
-      }
     })().finally(() => { refreshing = null; refreshingForced = false; });
     return refreshing;
   };
 
   // Warm up shortly after start, then keep every source fresh in the background
-  // refresh() never rejects (sources and saving catch their errors), .catch is a last guard
+  // refresh() never rejects (each source catches its errors), .catch is a last guard
   const refreshInBackground = () => refresh().catch((err) => console.error(`❌ Veille: refresh failed — ${err.message}`));
   setTimeout(refreshInBackground, 5000).unref();
   setInterval(refreshInBackground, 10 * MIN).unref();
@@ -324,7 +263,6 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     res.json({
       themes: THEMES,
       items,
-      releases: releases.items,
       read: Object.keys(store.read).filter((id) => visible.has(id)),
       saved: store.saved,
       sources: SOURCES.map((s) => {
@@ -377,7 +315,7 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     res.json({ ok: true });
   });
 
-  // ── Article for the Obsidian note: summary or full text ──────────────────────
+  // ── Summary for the Obsidian note ─────────────────────────────────────────────
   // The URL is always the server's own copy of the item (never client data).
 
   // One promise per item id, shared by concurrent requests. Complete results are kept a
@@ -399,10 +337,9 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
   const DAY = 24 * 60 * MIN;
   const pages = cachePerItem();
   const summaries = cachePerItem();
-  const translations = cachePerItem();
-  const progress = new Map(); // id → { done, total } while a translation runs
 
-  // The page is read once for both uses
+  // The page is kept apart from the summary: when only the AI part failed, the retry
+  // 10 min later doesn't read the page again
   const readPage = (item) => pages(item.id, () => readArticle(item.url)
     .then((result) => ({ result, complete: true }))
     .catch((err) => {
@@ -411,7 +348,7 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     }));
 
   // Priority wanted for each item's summary: a prefetch (article opened or saved) waits behind
-  // a translation someone asked for; an explicit "Résumé IA" goes first. Read when the summary
+  // the summaries someone asked for; an explicit "Résumé IA" goes first. Read when the summary
   // reaches the model queue, after the page is read, so a click during the read counts too.
   const summaryPriority = new Map(); // id → PRIORITY
   const summaryKey = (id) => `summary:${id}`;
@@ -419,7 +356,7 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
   // Lead paragraphs + images, plus the AI summary (local model or Claude, see ai-summary.js).
   // The full text only goes to the model, never to the browser.
   const buildSummary = async (item) => {
-    const { text, markdown, truncated, ...article } = await readPage(item);
+    const { text, ...article } = await readPage(item);
     if (!aiEnabled()) return { result: article, complete: true };
     try {
       const options = { priority: summaryPriority.get(item.id) ?? PRIORITY.background, key: summaryKey(item.id) };
@@ -463,56 +400,6 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
       // Built now or served from the cache: forget the wanted priority either way
       summaryPriority.delete(item.id);
     }
-  });
-
-  // Whole article in French: translated chunk by chunk by the model (~12 s per 1000
-  // characters locally), unless already French. If the model fails or the deadline
-  // passes, the part already translated is kept (translated: 'partial') and only cached
-  // 10 min, so a later click tries again.
-  const buildArticle = async (item) => {
-    const { markdown, truncated } = await readPage(item);
-    if (!aiEnabled() || isFrench(markdown)) return { result: { markdown, truncated, translated: false }, complete: true };
-    try {
-      const out = await translate(markdown, { onProgress: (done, total) => progress.set(item.id, { done, total }) });
-      if (!out.complete) console.warn(`⚠️  Veille: traduction interrompue de ${item.url} — ${out.error} (${out.translatedLines}/${out.totalLines} lignes traduites)`);
-      else if (out.translatedLines === 0) console.warn(`⚠️  Veille: traduction sans effet de ${item.url} — aucune des ${out.totalLines} lignes n'a passé les contrôles`);
-      // Presented as a translation only if at least one line was translated
-      const translated = out.translatedLines === 0 ? false : out.complete ? true : 'partial';
-      return {
-        result: {
-          markdown: out.markdown, truncated, translated,
-          lines: { translated: out.translatedLines, total: out.totalLines },
-          // incomplete: the page must not keep it, so a later click asks again
-          ...(out.complete ? {} : { incomplete: true })
-        },
-        complete: out.complete
-      };
-    } catch (err) {
-      console.warn(`⚠️  Veille: traduction de ${item.url} — ${err.message}`);
-      return { result: { markdown, truncated, translated: false, incomplete: true }, complete: false };
-    } finally {
-      progress.delete(item.id);
-    }
-  };
-
-  // Whole article as Markdown (cut at a paragraph past ~40k characters), in French
-  app.get('/api/watch/article/:id', async (req, res) => {
-    // A long article takes several minutes to translate on the local model
-    res.setTimeout(20 * 60_000);
-    const item = await findItem(req, res);
-    if (!item) return;
-    try {
-      res.json(await translations(item.id, () => buildArticle(item)));
-    } catch {
-      res.status(502).json({ error: 'Article unreadable' });
-    }
-  });
-
-  // Translation progress, polled by the page while it waits: { done, total } or 404 when idle
-  app.get('/api/watch/article/:id/progress', (req, res) => {
-    const p = progress.get(req.params.id);
-    if (!p) return res.status(404).json({ error: 'No translation running' });
-    res.json(p);
   });
 
   // Save for later: the server stores its own copy of the item (never client data)
