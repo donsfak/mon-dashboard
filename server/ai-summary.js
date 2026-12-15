@@ -36,20 +36,26 @@ const userMessage = ({ title, url, text }, maxChars) => {
   return `Titre : ${title}\nURL : ${url}\n\n<article>\n${body}\n</article>`;
 };
 
-// A sentence ends with . ! ? or …, possibly followed by a closing » ) or bold marker, then
-// a capital letter or the end of the text ("ex. : …" or "2.6" aren't sentence ends)
-const SENTENCE_END = /[.!?…][»)\]*]*(?=\s+[A-ZÀ-ÖØ-Þ«*]|\s*$)/gu;
-const ABBREVIATION = /(?:^|[\s(])(?:ex|cf|env|vs|p|n°|M)\.$/u;
+// A sentence ends with . ! ? or …, possibly followed by a closing » ) or bold marker, then the
+// end of the text or the start of the next sentence: a capital, a number, « or **, or a name
+// such as iOS or macOS ("ex. : …" or "2.6" aren't sentence ends)
+const SENTENCE_END = /[.!?…][»)\]*]*(?=\s*$|\s+(?:[A-ZÀ-ÖØ-Þ«*\d]|\p{Ll}+\p{Lu}))/gu;
+// Abbreviations that can come before a capital or a number ("env. 20 %", "le 3 déc. 2026")
+const ABBREVIATION = /(?:^|[\s(])(?:ex|cf|env|vs|p|n°|M|janv|févr|avr|juil|sept|oct|nov|déc)\.$/u;
+// What the text ends with when the model stopped mid-sentence: a plain word or a comma, colon,
+// dash… A complete sentence that only lacks its period — "(ex. : kakapo)", "20 %",
+// "**important**" — is kept.
+const CUT_ENDING = /[\p{L}'’,;:–-]$/u;
 
 // The local model sometimes stops a sentence midway: with the JSON schema, a straight quote it
 // meant as text («modes "Ultra"») closes the string. Keep only the complete sentences then.
 export const completeSentences = (text) => {
   const t = text.trim();
+  if (!CUT_ENDING.test(t)) return t;
   let end = 0;
   for (const m of t.matchAll(SENTENCE_END)) {
     if (!ABBREVIATION.test(t.slice(0, m.index + 1))) end = m.index + m[0].length;
   }
-  if (end === t.length) return t;
   // Not even one complete sentence: keep the fragment, marked as cut
   return end > 0 ? t.slice(0, end) : `${t.replace(/[\s,;:–-]+$/u, '')}…`;
 };

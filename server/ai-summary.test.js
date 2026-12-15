@@ -107,6 +107,14 @@ test('completeSentences: abbreviations, numbers and closing marks are not cuts',
   assert.equal(completeSentences(` ${whole} `), whole);
   assert.equal(completeSentences('Fin en gras **ici**.'), 'Fin en gras **ici**.');
   assert.equal(completeSentences('Première phrase. Voir ex. Sora qui'), 'Première phrase.');
+  // A sentence may start with a number or a name such as iOS: not lost with the cut one after it
+  assert.equal(completeSentences('Phrase un. Le modèle sort sur iOS 18. iOS 19 arrive ensuite et'), 'Phrase un. Le modèle sort sur iOS 18.');
+  assert.equal(completeSentences('Phrase un. 3 failles sont corrigées. 2 restent ouvertes, dont'), 'Phrase un. 3 failles sont corrigées.');
+  assert.equal(completeSentences('Publié le 3 déc. 2026 par Google. La suite'), 'Publié le 3 déc. 2026 par Google.');
+  // A complete last sentence that only lacks its period is kept
+  for (const whole of ['Phrase un. Résultat final (ex. : kakapo)', 'Phrase un. Le chiffre clé : 20 %', 'Phrase un. Fin en gras **important**', 'Phrase un. Cité dans « Astra »']) {
+    assert.equal(completeSentences(whole), whole);
+  }
   // Nothing complete to keep: the fragment stays, marked as cut
   assert.equal(completeSentences('Une seule phrase coupée au milieu,'), 'Une seule phrase coupée au milieu…');
 });
