@@ -79,8 +79,10 @@ test('local model: errors and empty answers are not summaries', async () => {
   await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: down.fetchImpl }), /Ollama HTTP 404/);
   const cut = fakeOllama({ done_reason: 'length', message: { content: '{"summ' } });
   await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: cut.fetchImpl }), /context length/);
-  const empty = fakeOllama({ done_reason: 'stop', message: { content: '{"summary":"  ","keyPoints":[]}' } });
-  await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: empty.fetchImpl }), /empty summary/);
+  for (const summary of ['  ', '**', ' ( ']) {   // nothing but a mark is no summary either
+    const empty = fakeOllama({ done_reason: 'stop', message: { content: JSON.stringify({ summary, keyPoints: [] }) } });
+    await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: empty.fetchImpl }), /empty summary/);
+  }
 });
 
 test('local summaries go through the model queue: asked for → interactive, prefetch → background', async () => {
@@ -131,6 +133,11 @@ test('completeSentences: abbreviations, numbers and closing marks are not cuts',
   assert.equal(completeSentences('Phrase un. Le correctif arrive en sept. **'), 'Phrase un.');
   assert.equal(completeSentences('Phrase un. Le texte cite l’art.'), 'Phrase un.');
   assert.equal(completeSentences('Phrase un. Le redémarrage prend 5 min. 3 failles restent'), 'Phrase un. Le redémarrage prend 5 min.');
+  // English quotes close a sentence too; initials, titles and list numbers don't end one
+  assert.equal(completeSentences('Phrase un. Il dit “Nous corrigeons.”'), 'Phrase un. Il dit “Nous corrigeons.”');
+  assert.equal(completeSentences('Phrase un. Selon Simon W. Willison, le'), 'Phrase un.');
+  assert.equal(completeSentences('Phrase un. Selon le Dr. Smith, le'), 'Phrase un.');
+  assert.equal(completeSentences('Phrase un. Deux étapes : 1. Mettre'), 'Phrase un.');
   // Nothing complete to keep: the fragment stays, marked as cut, without what it was opening
   assert.equal(completeSentences('Une seule phrase coupée au milieu,'), 'Une seule phrase coupée au milieu…');
   assert.equal(completeSentences('Le groupe **Akira** baptisé **'), 'Le groupe **Akira** baptisé…');
