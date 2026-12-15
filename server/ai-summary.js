@@ -19,7 +19,8 @@ const SYSTEM = `Tu résumes des articles de veille technologique pour des notes 
 Le résumé tient en 3 à 5 phrases : ce qui s'est passé ou ce qui est proposé, pourquoi c'est important, et le chiffre ou fait clé s'il y en a un.
 Les points clés sont 3 à 5 éléments courts et concrets, sans répéter le résumé mot pour mot.
 Ne t'appuie que sur le texte fourni ; si l'article est trop maigre pour un vrai résumé, dis-le brièvement dans le résumé.
-N'écris jamais de guillemets droits (") dans le texte : pour citer un mot ou un nom, utilise les guillemets français « ».`;
+N'écris jamais de guillemets droits (") dans le texte : pour citer un mot ou un nom, utilise les guillemets français « ».
+Ignore les publicités, encarts promotionnels et invitations (webinaire, newsletter, démo) mêlés au texte : n'en parle pas et ne les commente pas, ne dis pas non plus qu'ils sont hors sujet.`;
 
 // Local model: plain Markdown rather than JSON. Constrained to a JSON schema, ministral-3:3b
 // breaks its own answers: it quotes with straight quotes it doesn't escape (style "slop"), and
