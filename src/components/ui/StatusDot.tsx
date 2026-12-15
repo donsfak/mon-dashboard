@@ -1,9 +1,10 @@
 import type { Tone } from '../../lib/format';
 
+// The glow takes the dot's own colour token, so it follows the theme with it
 const tones: Record<Tone, string> = {
-  ok:    'bg-emerald-400 shadow-[0_0_10px_rgb(52_211_153/0.7)]',
-  warn:  'bg-amber-400 shadow-[0_0_10px_rgb(251_191_36/0.7)]',
-  error: 'bg-rose-500 shadow-[0_0_10px_rgb(244_63_94/0.7)]',
+  ok:    'bg-emerald-400 shadow-[0_0_10px_rgb(var(--c-emerald-400)/0.7)]',
+  warn:  'bg-amber-400 shadow-[0_0_10px_rgb(var(--c-amber-400)/0.7)]',
+  error: 'bg-rose-500 shadow-[0_0_10px_rgb(var(--c-rose-500)/0.7)]',
   idle:  'bg-slate-600',
 };
 
