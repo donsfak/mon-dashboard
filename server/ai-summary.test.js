@@ -58,46 +58,72 @@ const fakeOllama = (answer, status = 200) => {
   return { calls, fetchImpl };
 };
 
-test('local model: schema-constrained French summary, thinking off', async () => {
-  const { calls, fetchImpl } = fakeOllama({ done_reason: 'stop', message: { content: JSON.stringify({ summary: 'Résumé local.', keyPoints: ['A'] }) } });
+// The local model's answer, in the Markdown format it is asked for
+const md = (summary, points) => `## Résumé\n${summary}\n\n## Points clés\n${points.map((p) => `- ${p}`).join('\n')}`;
+const answer = (content, done_reason = 'stop') => ({ done_reason, message: { content } });
+
+test('local model: French summary in plain Markdown, no JSON schema, thinking off', async () => {
+  const { calls, fetchImpl } = fakeOllama(answer(md('Résumé local.', ['A', 'B', 'C'])));
   const out = await summarizeWithOllama({ title: 'T', url: 'u', text: 'x'.repeat(50_000) }, { baseUrl: 'http://ollama:11434/', model: 'qwen3:4b', fetchImpl });
-  assert.deepEqual(out, { summary: 'Résumé local.', keyPoints: ['A'], model: 'qwen3:4b (local)' });
+  assert.deepEqual(out, { summary: 'Résumé local.', keyPoints: ['A', 'B', 'C'], model: 'qwen3:4b (local)' });
   const [{ url, body }] = calls;
   assert.equal(url, 'http://ollama:11434/api/chat');
   assert.equal(body.model, 'qwen3:4b');
   assert.equal(body.stream, false);
   assert.equal(body.think, false);
-  assert.deepEqual(body.format.required, ['summary', 'keyPoints']);
+  // No schema: with one, the model's straight quotes ended its text midway
+  assert.equal(body.format, undefined);
+  assert.ok(body.options.num_predict > 0);
   assert.match(body.messages[0].content, /français/);
+  assert.match(body.messages[0].content, /## Points clés/);
   // Cut to fit the 8k-token context
   assert.ok(body.messages[1].content.length < 21_000);
   assert.match(body.messages[1].content, /\[Article tronqué ici\]/);
 });
 
-test('local model: errors and empty answers are not summaries', async () => {
+test('local model: straight quotes are plain text, whatever the model writes around the list', async () => {
+  // Real habit of ministral-3:3b: unescaped straight quotes, which cut the text under a JSON schema
+  const text = '```markdown\n**Résumé :**\nLe style "slop" viral domine. La version "Ultra" coûte plus cher.\n\n**Points clés :**\n1. Mode "Ultra" inclus\n2) Deuxième point\n* Troisième\n\nCes points résument l’article.\n## Notes\n- pas un point\n```';
+  const { fetchImpl } = fakeOllama(answer(text));
+  const out = await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl });
+  assert.equal(out.summary, 'Le style "slop" viral domine. La version "Ultra" coûte plus cher.');
+  assert.deepEqual(out.keyPoints, ['Mode "Ultra" inclus', 'Deuxième point', 'Troisième']);
+  // A label on the summary's own line goes, the word "Résumé" starting a sentence stays
+  const inline = fakeOllama(answer('Résumé : Le patch sort.\nPoints clés :\n- A'));
+  assert.equal((await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: inline.fetchImpl })).summary, 'Le patch sort.');
+});
+
+test('local model: errors, missing sections and empty answers are not summaries', async () => {
   const down = fakeOllama({ error: 'model not found' }, 404);
   await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: down.fetchImpl }), /Ollama HTTP 404/);
-  const cut = fakeOllama({ done_reason: 'length', message: { content: '{"summ' } });
-  await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: cut.fetchImpl }), /context length/);
+  const prose = fakeOllama(answer('Voici un tutoriel complet sur le sujet…'));
+  await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: prose.fetchImpl }), /no key points section/);
   for (const summary of ['  ', '**', ' ( ']) {   // nothing but a mark is no summary either
-    const empty = fakeOllama({ done_reason: 'stop', message: { content: JSON.stringify({ summary, keyPoints: [] }) } });
+    const empty = fakeOllama(answer(md(summary, ['A'])));
     await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: empty.fetchImpl }), /empty summary/);
   }
+});
+
+test('local model: stopped at the token limit, the last key point may be cut and is dropped', async () => {
+  const { fetchImpl } = fakeOllama(answer(md('Un résumé.', ['Un', 'Deux', 'Trois incompl']), 'length'));
+  const out = await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl });
+  assert.deepEqual(out.keyPoints, ['Un', 'Deux']);
 });
 
 test('local summaries go through the model queue: asked for → interactive, prefetch → background', async () => {
   const calls = [];
   const queue = (fn, { priority, key }) => { calls.push({ priority, key }); return fn(); };
-  const answer = { done_reason: 'stop', message: { content: JSON.stringify({ summary: 'S.', keyPoints: [] }) } };
-  await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: fakeOllama(answer).fetchImpl, queue });
-  await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: fakeOllama(answer).fetchImpl, queue, priority: 0, key: 'summary:abc' });
+  const reply = answer(md('S.', ['A']));
+  await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: fakeOllama(reply).fetchImpl, queue });
+  await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: fakeOllama(reply).fetchImpl, queue, priority: 0, key: 'summary:abc' });
   assert.deepEqual(calls, [{ priority: 1, key: undefined }, { priority: 0, key: 'summary:abc' }]);   // PRIORITY.interactive, PRIORITY.background
 });
 
 test('a summary cut in the middle of its last sentence keeps only the complete sentences', async () => {
-  // Real answer from ministral-3:3b (2026-12-15): a quote meant as text closed the JSON string
+  // Real answer from ministral-3:3b (2026-12-15), when a JSON schema let a quote close its text;
+  // kept as a safety net for any answer that stops midway
   const cut = "L'article explore **GPT-6.3 Astra**. Il détaille des projets 3D. L'article souligne aussi une tendance à l'utilisation de modes";
-  const { fetchImpl, calls } = fakeOllama({ done_reason: 'stop', message: { content: JSON.stringify({ summary: cut, keyPoints: ['A'] }) } });
+  const { fetchImpl, calls } = fakeOllama(answer(md(cut, ['A'])));
   const out = await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl });
   assert.equal(out.summary, "L'article explore **GPT-6.3 Astra**. Il détaille des projets 3D.");
   // The model is asked for French quotes, which can't close a JSON string

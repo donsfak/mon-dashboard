@@ -21,6 +21,23 @@ Les points clés sont 3 à 5 éléments courts et concrets, sans répéter le r�
 Ne t'appuie que sur le texte fourni ; si l'article est trop maigre pour un vrai résumé, dis-le brièvement dans le résumé.
 N'écris jamais de guillemets droits (") dans le texte : pour citer un mot ou un nom, utilise les guillemets français « ».`;
 
+// Local model: plain Markdown rather than JSON. Constrained to a JSON schema, ministral-3:3b
+// breaks its own answers: it quotes with straight quotes it doesn't escape (style "slop"), and
+// the schema reads that quote as the end of the text, cutting the sentence; it also closes the
+// key point list early. On the same 20 real articles (2026-12-15): JSON gave 3 answers out of
+// 17 with a single key point; Markdown gave 5 key points every time (18/18) and no cut summary,
+// for ~7 s more on average (34 s vs 27 s).
+const LOCAL_FORMAT = `Réponds uniquement dans ce format Markdown, sans rien avant ni après :
+## Résumé
+<le résumé, 3 à 5 phrases, en un seul paragraphe>
+
+## Points clés
+- <point clé>
+- <point clé>
+- <point clé>`;
+// The answer is short: past this, the model is writing something else (a tutorial…)
+const LOCAL_MAX_TOKENS = 1024;
+
 const SCHEMA = {
   type: 'object',
   properties: {
@@ -112,6 +129,37 @@ const parseAnswer = (json, model) => {
   return { summary: complete, keyPoints: (keyPoints ?? []).map((p) => String(p).trim()).filter(Boolean), model };
 };
 
+// "## Résumé", "**Points clés :**", "Points clés" alone on a line…
+const heading = (name) => new RegExp(`^[ \\t]*(?:#{1,4}[ \\t]*)?(?:\\*\\*)?[ \\t]*${name}[ \\t]*(?:\\*\\*)?[ \\t]*:?[ \\t]*(?:\\*\\*)?[ \\t]*$`, 'imu');
+const SUMMARY_HEADING = heading('Résumé');
+const POINTS_HEADING = heading('Points? clés');
+const BULLET = /^[ \t]*(?:[-*•]|\d{1,2}[.)])[ \t]+/u;
+
+// { summary, keyPoints } from the local model's Markdown answer (see LOCAL_FORMAT)
+export function parseMarkdownAnswer(text, { cutOff = false } = {}) {
+  const t = text.replace(/^\s*```\w*\n?/u, '').replace(/\n?```\s*$/u, '');
+  const points = t.match(POINTS_HEADING);
+  if (!points) throw new Error('no key points section');
+  const summaryHeading = t.slice(0, points.index).match(SUMMARY_HEADING);
+  const summary = t.slice(summaryHeading ? summaryHeading.index + summaryHeading[0].length : 0, points.index)
+    .split('\n').map((l) => l.trim()).filter(Boolean).join(' ')
+    // An inline label ("**Résumé :** Le…", "Résumé : Le…"), not the word starting a sentence
+    .replace(/^(?:\*\*Résumé\s*:?\s*\*\*\s*:?|Résumé\s*:)\s*/iu, '');
+  const keyPoints = [];
+  for (const line of t.slice(points.index + points[0].length).split('\n')) {
+    if (!line.trim()) continue;
+    if (/^\s*#/.test(line)) break;            // another section: the model went on with something else
+    if (!BULLET.test(line)) {
+      if (keyPoints.length) break;            // text after the list: a comment, not a point
+      continue;
+    }
+    keyPoints.push(line.replace(BULLET, '').trim());
+  }
+  // The answer stopped at the token limit: the last point may be cut
+  if (cutOff) keyPoints.pop();
+  return { summary, keyPoints: keyPoints.filter(Boolean) };
+}
+
 export const aiSummaryEnabled = () => Boolean(process.env.OLLAMA_URL || process.env.ANTHROPIC_API_KEY);
 
 // options: { priority, key } for the local model queue (see model-queue.js)
@@ -141,11 +189,10 @@ export async function summarizeWithOllama(input, {
       body: JSON.stringify({
         model,
         stream: false,
-        format: SCHEMA,          // constrained to the JSON schema
         think: false,            // reasoning models: answer directly, much faster on this GPU
-        options: { temperature: 0.2 },
+        options: { temperature: 0.2, num_predict: LOCAL_MAX_TOKENS },
         messages: [
-          { role: 'system', content: SYSTEM },
+          { role: 'system', content: `${SYSTEM}\n\n${LOCAL_FORMAT}` },
           { role: 'user', content: userMessage(input, MAX_LOCAL_INPUT_CHARS) }
         ]
       }),
@@ -156,8 +203,10 @@ export async function summarizeWithOllama(input, {
     if (!r.ok) throw new Error(`Ollama HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
     return r.json();
   }, { priority, key });
-  if (data.done_reason === 'length') throw new Error('summary cut off (context length)');
-  return parseAnswer(data.message?.content ?? '', `${model} (local)`);
+  const { summary, keyPoints } = parseMarkdownAnswer(data.message?.content ?? '', { cutOff: data.done_reason === 'length' });
+  const complete = completeSentences(summary);
+  if (!complete) throw new Error('empty summary');
+  return { summary: complete, keyPoints, model: `${model} (local)` };
 }
 
 // Loading the model on the 4 GB card takes 1-2 min: do it at startup rather than on the
