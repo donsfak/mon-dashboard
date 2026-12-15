@@ -111,10 +111,21 @@ test('completeSentences: abbreviations, numbers and closing marks are not cuts',
   assert.equal(completeSentences('Phrase un. Le modèle sort sur iOS 18. iOS 19 arrive ensuite et'), 'Phrase un. Le modèle sort sur iOS 18.');
   assert.equal(completeSentences('Phrase un. 3 failles sont corrigées. 2 restent ouvertes, dont'), 'Phrase un. 3 failles sont corrigées.');
   assert.equal(completeSentences('Publié le 3 déc. 2026 par Google. La suite'), 'Publié le 3 déc. 2026 par Google.');
-  // A complete last sentence that only lacks its period is kept
-  for (const whole of ['Phrase un. Résultat final (ex. : kakapo)', 'Phrase un. Le chiffre clé : 20 %', 'Phrase un. Fin en gras **important**', 'Phrase un. Cité dans « Astra »']) {
-    assert.equal(completeSentences(whole), whole);
+  // Without its final punctuation, a text was cut, even after a word that could end a sentence
+  for (const cut of ['Phrase un. Les crédits mensuels (Pro)', 'Phrase un. Le chiffre clé : 20 %', 'Phrase un. Le modèle **Astra**', 'Phrase un. Cité dans « Astra »', 'Phrase un. Le groupe a extorqué 355', 'Phrase un. Voir fig.']) {
+    assert.equal(completeSentences(cut), 'Phrase un.', cut);
   }
-  // Nothing complete to keep: the fragment stays, marked as cut
+  // The straight quote usually follows **, ( or «: the cut ends with the mark it was opening
+  assert.equal(completeSentences('Phrase un. L’opération baptisée **'), 'Phrase un.');
+  assert.equal(completeSentences('Phrase un. Les utilisateurs voient l’erreur ('), 'Phrase un.');
+  assert.equal(completeSentences('Phrase un. Microsoft répond par «'), 'Phrase un.');
+  assert.equal(completeSentences('Phrase un. Voir fig. 3 pour le détail et'), 'Phrase un.');
+  // Nothing complete to keep: the fragment stays, marked as cut, without what it was opening
   assert.equal(completeSentences('Une seule phrase coupée au milieu,'), 'Une seule phrase coupée au milieu…');
+  assert.equal(completeSentences('Le groupe **Akira** baptisé **'), 'Le groupe **Akira** baptisé…');
+  assert.equal(completeSentences('Le groupe nommé **Akira a'), 'Le groupe nommé Akira a…');
+  assert.equal(completeSentences('Des pertes de 180 M$ (environ'), 'Des pertes de 180 M$ (environ…)');
+  // Cut on what the next sentence was opening: the finished one before it stays
+  assert.equal(completeSentences('Phrase un. Deux semaines. (**'), 'Phrase un. Deux semaines.');
+  assert.equal(completeSentences('Phrase un. (Voir aussi la note.) Puis'), 'Phrase un. (Voir aussi la note.)');
 });
