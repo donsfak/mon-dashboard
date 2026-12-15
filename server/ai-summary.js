@@ -133,11 +133,15 @@ const parseAnswer = (json, model) => {
 const titleLine = (names) => new RegExp(`^[ \\t]*(?:#{1,4}[ \\t]*)?(?:\\*\\*)?[ \\t]*(?:${names})[ \\t]*(?:\\*\\*)?[ \\t]*:?[ \\t]*(?:\\*\\*)?[ \\t]*$`, 'iu');
 const SUMMARY_TITLE = titleLine('Résumé|Synthèse|Summary');
 // The model may name the list otherwise: a good summary must not be lost over its title
-const POINTS_TITLE = titleLine('Points?[ -]cl[ée]s|Points? importants?|Points? essentiels?|[ÀA] retenir|Key points');
+const POINTS_NAMES = 'Points?[ -]cl[ée]s|Points? importants?|Points? essentiels?|[ÀA] retenir|Key points';
+const POINTS_TITLE = titleLine(POINTS_NAMES);
+// The title with the points on the same line: "Points clés : A ; B ; C"
+const POINTS_INLINE = new RegExp(`^[ \\t]*(?:#{1,4}[ \\t]*)?(?:\\*\\*)?[ \\t]*(?:${POINTS_NAMES})[ \\t]*(?:\\*\\*)?[ \\t]*:[ \\t]*(?:\\*\\*)?[ \\t]*(\\S.*)$`, 'iu');
 const OTHER_HEADING = /^[ \t]*#{1,6}[ \t]/u;            // "# Titre de l'article"…
 const RULE = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/u;     // ---, ***, ___
 const BULLET = /^([ \t]*)(?:[-*•–—]|\d{1,2}[.)])[ \t]+/u;
 const BOLD_LINE = /^[ \t]*\*\*[^*]+\*\*[ \t]*:?[ \t]*$/u;   // "**Résumé de l'article**": a title
+const LONE_MARKER = /^[ \t]*(?:[-*•–—]|\d{1,2}[.)])[ \t]*$/u;  // a bullet with nothing after it
 const MAX_KEY_POINTS = 8;
 // Indent in columns: a tab counts as 4 spaces
 const width = (indent) => indent.replace(/\t/g, '    ').length;
@@ -151,7 +155,13 @@ const CONTINUES = /^(?:[ \t]+|[\p{Ll}\d(,;:–—-])/u;
 export function parseMarkdownAnswer(text, { cutOff = false } = {}) {
   const lines = text.replace(/^\s*```\w*\n?/u, '').replace(/\n?```\s*$/u, '').split('\n');
   const summaryAt = lines.findIndex((l) => SUMMARY_TITLE.test(l));
-  const pointsAt = lines.findIndex((l) => POINTS_TITLE.test(l));
+  let pointsAt = lines.findIndex((l) => POINTS_TITLE.test(l));
+  // Points written on the title's own line start the list
+  const keyPoints = [];
+  if (pointsAt < 0) {
+    pointsAt = lines.findIndex((l) => POINTS_INLINE.test(l));
+    if (pointsAt >= 0) keyPoints.push(...lines[pointsAt].match(POINTS_INLINE)[1].split(/\s*[;•]\s*/u));
+  }
   if (pointsAt < 0 && summaryAt < 0) throw new Error('answer not in the expected format');
   const sectionEnd = (start) => {
     const next = [summaryAt, pointsAt].filter((t) => t > start);
@@ -181,18 +191,24 @@ export function parseMarkdownAnswer(text, { cutOff = false } = {}) {
   }
 
   // Key points: bullets. A continuation line joins its point, a deeper bullet joins its point
-  // too, a bold line is a group label; a comment, a blank line followed by text, or another
-  // title ends the list.
-  const keyPoints = [];
+  // too; a bold line, a separator or a title followed by bullets separates groups of points; a
+  // comment, a blank line followed by text, or a title followed by text ends the list.
+  const nextIsBullet = (from) => {
+    const next = lines.slice(from).find((l) => l.trim());
+    return Boolean(next && BULLET.test(next) && !RULE.test(next));
+  };
   const pointsFrom = pointsAt >= 0 ? pointsAt + 1 : listAt;
   const pointsTo = pointsAt >= 0 ? sectionEnd(pointsAt) : listAt >= 0 ? lines.length : -1;
   let indent = null;
   let blank = false;
   for (let i = pointsFrom; i >= 0 && i < pointsTo; i++) {
     const line = lines[i];
-    if (!line.trim()) { blank = true; continue; }
-    if (OTHER_HEADING.test(line)) break;
-    if (RULE.test(line)) { if (keyPoints.length) break; continue; }
+    if (!line.trim() || LONE_MARKER.test(line)) { blank = true; continue; }
+    if (RULE.test(line)) { blank = true; continue; }   // only ends the list if text follows
+    if (OTHER_HEADING.test(line)) {
+      if (nextIsBullet(i + 1)) { blank = false; continue; }   // "### Impact" over its points
+      break;                                                   // "## Conclusion": another section
+    }
     if (BOLD_LINE.test(line)) { blank = false; continue; }
     const bullet = line.match(BULLET);
     const content = line.replace(BULLET, '').trim();
