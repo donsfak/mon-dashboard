@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { completeSentences, summarizeWithClaude, summarizeWithOllama } from './ai-summary.js';
+import { completeSentences, parseMarkdownAnswer, summarizeWithClaude, summarizeWithOllama } from './ai-summary.js';
 
 // Records the request and answers like the Messages API
 const fakeClient = (response) => {
@@ -97,11 +97,33 @@ test('local model: errors, missing sections and empty answers are not summaries'
   const down = fakeOllama({ error: 'model not found' }, 404);
   await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: down.fetchImpl }), /Ollama HTTP 404/);
   const prose = fakeOllama(answer('Voici un tutoriel complet sur le sujet…'));
-  await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: prose.fetchImpl }), /no key points section/);
+  await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: prose.fetchImpl }), /not in the expected format/);
   for (const summary of ['  ', '**', ' ( ']) {   // nothing but a mark is no summary either
     const empty = fakeOllama(answer(md(summary, ['A'])));
     await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: empty.fetchImpl }), /empty summary/);
   }
+});
+
+test('parseMarkdownAnswer: the variants a model may write keep the summary and every key point', () => {
+  const S = 'Le patch sort. Il corrige la faille.';
+  const abc = ['A', 'B', 'C'];
+  const variants = [
+    ['separator line', `## Résumé\n${S}\n___\n## Points clés\n- A\n- B\n- C`, abc],
+    ['point on two lines', `## Résumé\n${S}\n\n## Points clés\n- A qui est long\n  et continue ici\n- B\n- C`, ['A qui est long et continue ici', 'B', 'C']],
+    ['en dash bullets', `## Résumé\n${S}\n\n## Points clés\n– A\n– B\n— C`, abc],
+    ['"Points-clés"', `## Résumé\n${S}\n\n## Points-clés\n- A\n- B\n- C`, abc],
+    ['"À retenir"', `## Résumé\n${S}\n\n**À retenir :**\n- A\n- B\n- C`, abc],
+    ['untitled list', `## Résumé\n${S}\n\n- A\n- B\n- C`, abc],
+    ['article title first', `# Astra is a beast\n${S}\n\n## Points clés\n- A\n- B\n- C`, abc],
+    ['nested bullet', `## Résumé\n${S}\n\n## Points clés\n- A\n  - détail de A\n- B\n- C`, ['A — détail de A', 'B', 'C']],
+    ['all bullets indented', `## Résumé\n${S}\n\n## Points clés\n  - A\n  - B\n  - C`, abc],
+    ['comment after the list', `## Résumé\n${S}\n\n## Points clés\n- A\n- B\n\nCes points résument l’article.`, ['A', 'B']],
+    ['summary in bullets', `## Résumé\n- Le patch sort.\n- Il corrige la faille.\n\n## Points clés\n- A\n- B\n- C`, abc]
+  ];
+  for (const [name, text, keyPoints] of variants) {
+    assert.deepEqual(parseMarkdownAnswer(text), { summary: S, keyPoints }, name);
+  }
+  assert.throws(() => parseMarkdownAnswer('Voici un tutoriel complet.\n## Étape 1\n- faire ceci'), /not in the expected format/);
 });
 
 test('local model: stopped at the token limit, the last key point may be cut and is dropped', async () => {
