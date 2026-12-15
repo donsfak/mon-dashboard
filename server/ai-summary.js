@@ -37,27 +37,41 @@ const userMessage = ({ title, url, text }, maxChars) => {
 };
 
 // A sentence ends with . ! ? or …, possibly followed by a closing » ) or bold marker, then the
-// end of the text or the start of the next sentence: a capital, a number, « or **, or a name
-// such as iOS or macOS ("ex. : …" or "2.6" aren't sentence ends)
-const SENTENCE_END = /[.!?…][»)\]*]*(?=\s*$|\s+(?:[A-ZÀ-ÖØ-Þ«*\d]|\p{Ll}+\p{Lu}))/gu;
+// end of the text or the start of the next sentence: a capital, a number, «, ( or **, or a
+// name such as iOS or macOS ("ex. : …" or "2.6" aren't sentence ends)
+const SENTENCE_END = /[.!?…][»)\]*]*(?=\s*$|\s+(?:[A-ZÀ-ÖØ-Þ«(*\d]|\p{Ll}+\p{Lu}))/gu;
 // Abbreviations that can come before a capital or a number ("env. 20 %", "le 3 déc. 2026")
-const ABBREVIATION = /(?:^|[\s(])(?:ex|cf|env|vs|p|n°|M|janv|févr|avr|juil|sept|oct|nov|déc)\.$/u;
-// What the text ends with when the model stopped mid-sentence: a plain word or a comma, colon,
-// dash… A complete sentence that only lacks its period — "(ex. : kakapo)", "20 %",
-// "**important**" — is kept.
-const CUT_ENDING = /[\p{L}'’,;:–-]$/u;
+const ABBREVIATION = /(?:^|[\s(])(?:ex|cf|env|vs|p|n°|M|fig|art|vol|chap|min|max|réf|janv|févr|avr|juil|sept|oct|nov|déc)\.$/u;
+const count = (s, mark) => s.split(mark).length - 1;
+// What a cut can leave after the last word: spaces, punctuation, or marks being opened
+const DANGLING = /[\s,;:–(«*-]+$/u;
+// A mark opened and never closed: the straight quote usually comes right after **, ( or «
+// (**"Opération Dystopie"**), so the cut ends there
+const unbalanced = (s) => count(s, '**') % 2 === 1 || count(s, '(') > count(s, ')') || count(s, '«') > count(s, '»');
+// A complete answer ends like a sentence. All 29 real summaries checked did; a text ending
+// otherwise was cut, even right after a word that could close a sentence ("(Pro)", "20 %",
+// "**Astra**"): the two can't be told apart, and losing one sentence beats keeping a broken one.
+const finished = (s) => /[.!?…][»)\]*]*$/u.test(s) && !ABBREVIATION.test(s) && !unbalanced(s);
 
 // The local model sometimes stops a sentence midway: with the JSON schema, a straight quote it
 // meant as text («modes "Ultra"») closes the string. Keep only the complete sentences then.
 export const completeSentences = (text) => {
   const t = text.trim();
-  if (!CUT_ENDING.test(t)) return t;
+  if (finished(t)) return t;
+  // Cut right after a finished sentence, on what the next one was opening: "… semaines. (**"
+  const bare = t.replace(DANGLING, '');
+  if (finished(bare)) return bare;
   let end = 0;
   for (const m of t.matchAll(SENTENCE_END)) {
     if (!ABBREVIATION.test(t.slice(0, m.index + 1))) end = m.index + m[0].length;
   }
-  // Not even one complete sentence: keep the fragment, marked as cut
-  return end > 0 ? t.slice(0, end) : `${t.replace(/[\s,;:–-]+$/u, '')}…`;
+  if (end === t.length) return t;   // ends like a sentence: only a mark earlier is unbalanced
+  if (end > 0) return t.slice(0, end);
+  // Not even one complete sentence: keep the fragment, marked as cut, with its marks closed
+  let fragment = bare;
+  if (count(fragment, '**') % 2 === 1) fragment = fragment.replace(/\*\*(?!.*\*\*)/su, '');
+  const close = (open, closing) => closing.repeat(Math.max(0, count(fragment, open) - count(fragment, closing)));
+  return `${fragment}…${close('(', ')')}${close('«', ' »')}`;
 };
 
 const parseAnswer = (json, model) => {
