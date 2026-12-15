@@ -139,6 +139,10 @@ test('parseMarkdownAnswer: the variants a model may write keep the summary and e
     ['### Sources under the list', `## Résumé\n${S}\n\n## Points clés\n- A\n- B\n- C\n### Sources\n- https://x.y`, abc],
     ['bold list title, ### groups', `## Résumé\n${S}\n\n**Points clés**\n### Impact\n- A\n### Mesures\n- B\n- C`, abc],
     ['a point that is only a link', `## Résumé\n${S}\n\n## Points clés\n- A\n- https://example.com\n- B\n- C`, abc],
+    ['## Sources between summary and list', `## Résumé\n${S}\n\n## Sources\n- Lire la doc officielle.\n\n## Points clés\n- A\n- B\n- C`, abc],
+    ['## Sources and no list title', `## Résumé\n${S}\n\n## Sources\n- https://x.y\n- Lire la doc.`, []],
+    ['a group named like a section', `## Résumé\n${S}\n\n## Points clés\n### Impact\n- A\n### Sources de la menace\n- B\n- C`, abc],
+    ['a point that is a link with its text', `## Résumé\n${S}\n\n## Points clés\n- A\n- [CVE-2026-1234](https://nvd.nist.gov/x)\n- C`, ['A', '[CVE-2026-1234](https://nvd.nist.gov/x)', 'C']],
     ['runaway list', `## Résumé\n${S}\n\n## Points clés\n${Array.from({ length: 12 }, (_, i) => `- P${i}`).join('\n')}`, Array.from({ length: 8 }, (_, i) => `P${i}`)]
   ];
   for (const [name, text, keyPoints] of variants) {
