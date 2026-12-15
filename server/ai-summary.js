@@ -18,7 +18,8 @@ const SYSTEM = `Tu résumes des articles de veille technologique pour des notes 
 Écris en français, même si l'article est dans une autre langue. Garde les noms propres, noms de produits et termes techniques usuels tels quels.
 Le résumé tient en 3 à 5 phrases : ce qui s'est passé ou ce qui est proposé, pourquoi c'est important, et le chiffre ou fait clé s'il y en a un.
 Les points clés sont 3 à 5 éléments courts et concrets, sans répéter le résumé mot pour mot.
-Ne t'appuie que sur le texte fourni ; si l'article est trop maigre pour un vrai résumé, dis-le brièvement dans le résumé.`;
+Ne t'appuie que sur le texte fourni ; si l'article est trop maigre pour un vrai résumé, dis-le brièvement dans le résumé.
+N'écris jamais de guillemets droits (") dans le texte : pour citer un mot ou un nom, utilise les guillemets français « ».`;
 
 const SCHEMA = {
   type: 'object',
@@ -35,10 +36,28 @@ const userMessage = ({ title, url, text }, maxChars) => {
   return `Titre : ${title}\nURL : ${url}\n\n<article>\n${body}\n</article>`;
 };
 
+// A sentence ends with . ! ? or …, possibly followed by a closing » ) or bold marker, then
+// a capital letter or the end of the text ("ex. : …" or "2.6" aren't sentence ends)
+const SENTENCE_END = /[.!?…][»)\]*]*(?=\s+[A-ZÀ-ÖØ-Þ«*]|\s*$)/gu;
+const ABBREVIATION = /(?:^|[\s(])(?:ex|cf|env|vs|p|n°|M)\.$/u;
+
+// The local model sometimes stops a sentence midway: with the JSON schema, a straight quote it
+// meant as text («modes "Ultra"») closes the string. Keep only the complete sentences then.
+export const completeSentences = (text) => {
+  const t = text.trim();
+  let end = 0;
+  for (const m of t.matchAll(SENTENCE_END)) {
+    if (!ABBREVIATION.test(t.slice(0, m.index + 1))) end = m.index + m[0].length;
+  }
+  if (end === t.length) return t;
+  // Not even one complete sentence: keep the fragment, marked as cut
+  return end > 0 ? t.slice(0, end) : `${t.replace(/[\s,;:–-]+$/u, '')}…`;
+};
+
 const parseAnswer = (json, model) => {
   const { summary, keyPoints } = JSON.parse(json);
   if (typeof summary !== 'string' || !summary.trim()) throw new Error('empty summary');
-  return { summary: summary.trim(), keyPoints: (keyPoints ?? []).map((p) => String(p).trim()).filter(Boolean), model };
+  return { summary: completeSentences(summary), keyPoints: (keyPoints ?? []).map((p) => String(p).trim()).filter(Boolean), model };
 };
 
 export const aiSummaryEnabled = () => Boolean(process.env.OLLAMA_URL || process.env.ANTHROPIC_API_KEY);

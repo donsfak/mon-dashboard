@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizeWithClaude, summarizeWithOllama } from './ai-summary.js';
+import { completeSentences, summarizeWithClaude, summarizeWithOllama } from './ai-summary.js';
 
 // Records the request and answers like the Messages API
 const fakeClient = (response) => {
@@ -90,4 +90,23 @@ test('local summaries go through the model queue: asked for → interactive, pre
   await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: fakeOllama(answer).fetchImpl, queue });
   await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl: fakeOllama(answer).fetchImpl, queue, priority: 0, key: 'summary:abc' });
   assert.deepEqual(calls, [{ priority: 1, key: undefined }, { priority: 0, key: 'summary:abc' }]);   // PRIORITY.interactive, PRIORITY.background
+});
+
+test('a summary cut in the middle of its last sentence keeps only the complete sentences', async () => {
+  // Real answer from ministral-3:3b (2026-12-15): a quote meant as text closed the JSON string
+  const cut = "L'article explore **GPT-6.3 Astra**. Il détaille des projets 3D. L'article souligne aussi une tendance à l'utilisation de modes";
+  const { fetchImpl, calls } = fakeOllama({ done_reason: 'stop', message: { content: JSON.stringify({ summary: cut, keyPoints: ['A'] }) } });
+  const out = await summarizeWithOllama({ title: 'T', url: 'u', text: 'x' }, { baseUrl: 'http://o', fetchImpl });
+  assert.equal(out.summary, "L'article explore **GPT-6.3 Astra**. Il détaille des projets 3D.");
+  // The model is asked for French quotes, which can't close a JSON string
+  assert.match(calls[0].body.messages[0].content, /« »/);
+});
+
+test('completeSentences: abbreviations, numbers and closing marks are not cuts', () => {
+  const whole = 'Un clip (ex. : un pélican) sort en v2.6 le 3 déc. 2026. Il cite « Astra ! » Le budget reste élevé (env. 20 M$).';
+  assert.equal(completeSentences(` ${whole} `), whole);
+  assert.equal(completeSentences('Fin en gras **ici**.'), 'Fin en gras **ici**.');
+  assert.equal(completeSentences('Première phrase. Voir ex. Sora qui'), 'Première phrase.');
+  // Nothing complete to keep: the fragment stays, marked as cut
+  assert.equal(completeSentences('Une seule phrase coupée au milieu,'), 'Une seule phrase coupée au milieu…');
 });
