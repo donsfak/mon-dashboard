@@ -40,8 +40,16 @@ const userMessage = ({ title, url, text }, maxChars) => {
 // end of the text or the start of the next sentence: a capital, a number, «, ( or **, or a
 // name such as iOS or macOS ("ex. : …" or "2.6" aren't sentence ends)
 const SENTENCE_END = /[.!?…][»)\]*]*(?=\s*$|\s+(?:[A-ZÀ-ÖØ-Þ«(*\d]|\p{Ll}+\p{Lu}))/gu;
-// Abbreviations that can come before a capital or a number ("env. 20 %", "le 3 déc. 2026")
-const ABBREVIATION = /(?:^|[\s(])(?:ex|cf|env|vs|p|n°|M|fig|art|vol|chap|min|max|réf|janv|févr|avr|juil|sept|oct|nov|déc)\.$/u;
+// A period after an abbreviation doesn't end the sentence. Some never end one ("ex. :", "fig.
+// 3"); months don't before a number or at the very end, where the text was cut ("le 3 déc.
+// 2026", but "en sept. Il…"); "M." is a title unless it follows a number ("M. Dupont", but
+// "180 M."). Unit symbols take no period ("30 min 20 s"): "5 min." ends a sentence.
+const ALWAYS_ABBREVIATION = /(?:^|[\s('’])(?:ex|cf|env|vs|p|n°|fig|art|vol|chap|réf)$/u;
+const MONTH = /(?:^|[\s('’])(?:janv|févr|avr|juil|sept|oct|nov|déc)$/u;
+const TITLE = /(?:^|(?<!\d)\s|\()M$/u;
+// before: the text up to the period; after: the text after it
+const isAbbreviation = (before, after) => ALWAYS_ABBREVIATION.test(before) || TITLE.test(before)
+  || (MONTH.test(before) && /^\s*(?:\d|$)/.test(after));
 const count = (s, mark) => s.split(mark).length - 1;
 // What a cut can leave after the last word: spaces, punctuation, or marks being opened
 const DANGLING = /[\s,;:–(«*-]+$/u;
@@ -51,7 +59,11 @@ const unbalanced = (s) => count(s, '**') % 2 === 1 || count(s, '(') > count(s, '
 // A complete answer ends like a sentence. All 29 real summaries checked did; a text ending
 // otherwise was cut, even right after a word that could close a sentence ("(Pro)", "20 %",
 // "**Astra**"): the two can't be told apart, and losing one sentence beats keeping a broken one.
-const finished = (s) => /[.!?…][»)\]*]*$/u.test(s) && !ABBREVIATION.test(s) && !unbalanced(s);
+const FINAL_PUNCTUATION = /[.!?…][»)\]*]*$/u;
+const finished = (s) => {
+  const m = s.match(FINAL_PUNCTUATION);
+  return Boolean(m) && !(s[m.index] === '.' && isAbbreviation(s.slice(0, m.index), '')) && !unbalanced(s);
+};
 
 // The local model sometimes stops a sentence midway: with the JSON schema, a straight quote it
 // meant as text («modes "Ultra"») closes the string. Keep only the complete sentences then.
@@ -61,17 +73,22 @@ export const completeSentences = (text) => {
   // Cut right after a finished sentence, on what the next one was opening: "… semaines. (**"
   const bare = t.replace(DANGLING, '');
   if (finished(bare)) return bare;
+  // Last sentence end, without the marks left after the cut ("en sept. **" ends with "sept.")
   let end = 0;
-  for (const m of t.matchAll(SENTENCE_END)) {
-    if (!ABBREVIATION.test(t.slice(0, m.index + 1))) end = m.index + m[0].length;
+  for (const m of bare.matchAll(SENTENCE_END)) {
+    if (m[0][0] !== '.' || !isAbbreviation(bare.slice(0, m.index), bare.slice(m.index + m[0].length))) end = m.index + m[0].length;
   }
-  if (end === t.length) return t;   // ends like a sentence: only a mark earlier is unbalanced
-  if (end > 0) return t.slice(0, end);
-  // Not even one complete sentence: keep the fragment, marked as cut, with its marks closed
+  if (end > 0) return bare.slice(0, end);   // all of it when only a mark earlier is unbalanced
+  // Not even one complete sentence: keep the fragment, marked as cut, its marks closed in order
   let fragment = bare;
   if (count(fragment, '**') % 2 === 1) fragment = fragment.replace(/\*\*(?!.*\*\*)/su, '');
-  const close = (open, closing) => closing.repeat(Math.max(0, count(fragment, open) - count(fragment, closing)));
-  return `${fragment}…${close('(', ')')}${close('«', ' »')}`;
+  const open = [];
+  for (const ch of fragment) {
+    if (ch === '(') open.push(')');
+    else if (ch === '«') open.push(' »');
+    else if ((ch === ')' || ch === '»') && open.at(-1)?.trim() === ch) open.pop();
+  }
+  return `${fragment}…${open.reverse().join('')}`;
 };
 
 const parseAnswer = (json, model) => {

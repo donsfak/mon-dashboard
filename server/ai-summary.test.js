@@ -120,11 +120,23 @@ test('completeSentences: abbreviations, numbers and closing marks are not cuts',
   assert.equal(completeSentences('Phrase un. Les utilisateurs voient l’erreur ('), 'Phrase un.');
   assert.equal(completeSentences('Phrase un. Microsoft répond par «'), 'Phrase un.');
   assert.equal(completeSentences('Phrase un. Voir fig. 3 pour le détail et'), 'Phrase un.');
+  // Unit symbols take no period, "M." after a number is millions: both end a sentence. Months and titles don't, before what they qualify
+  for (const whole of ['Le service a été coupé. Le redémarrage prend 5 min.', 'Les pertes atteignent 180 M.', 'Le débit atteint 3 Go/s au max.']) {
+    assert.equal(completeSentences(whole), whole);
+  }
+  assert.equal(completeSentences('Phrase un. La panne a duré 30 min. Puis le correctif est'), 'Phrase un. La panne a duré 30 min.');
+  assert.equal(completeSentences('Phrase un. Selon M. Dupont, le'), 'Phrase un.');
+  assert.equal(completeSentences('Phrase un. Le correctif arrive le 3 déc.'), 'Phrase un.');
+  assert.equal(completeSentences('Phrase un. Le correctif sort en sept. Il couvre'), 'Phrase un. Le correctif sort en sept.');
+  assert.equal(completeSentences('Phrase un. Le correctif arrive en sept. **'), 'Phrase un.');
+  assert.equal(completeSentences('Phrase un. Le texte cite l’art.'), 'Phrase un.');
+  assert.equal(completeSentences('Phrase un. Le redémarrage prend 5 min. 3 failles restent'), 'Phrase un. Le redémarrage prend 5 min.');
   // Nothing complete to keep: the fragment stays, marked as cut, without what it was opening
   assert.equal(completeSentences('Une seule phrase coupée au milieu,'), 'Une seule phrase coupée au milieu…');
   assert.equal(completeSentences('Le groupe **Akira** baptisé **'), 'Le groupe **Akira** baptisé…');
   assert.equal(completeSentences('Le groupe nommé **Akira a'), 'Le groupe nommé Akira a…');
   assert.equal(completeSentences('Des pertes de 180 M$ (environ'), 'Des pertes de 180 M$ (environ…)');
+  assert.equal(completeSentences('Selon le prestataire (« Yotpo'), 'Selon le prestataire (« Yotpo… »)');
   // Cut on what the next sentence was opening: the finished one before it stays
   assert.equal(completeSentences('Phrase un. Deux semaines. (**'), 'Phrase un. Deux semaines.');
   assert.equal(completeSentences('Phrase un. (Voir aussi la note.) Puis'), 'Phrase un. (Voir aussi la note.)');
