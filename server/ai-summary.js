@@ -129,35 +129,61 @@ const parseAnswer = (json, model) => {
   return { summary: complete, keyPoints: (keyPoints ?? []).map((p) => String(p).trim()).filter(Boolean), model };
 };
 
-// "## Résumé", "**Points clés :**", "Points clés" alone on a line…
-const heading = (name) => new RegExp(`^[ \\t]*(?:#{1,4}[ \\t]*)?(?:\\*\\*)?[ \\t]*${name}[ \\t]*(?:\\*\\*)?[ \\t]*:?[ \\t]*(?:\\*\\*)?[ \\t]*$`, 'imu');
-const SUMMARY_HEADING = heading('Résumé');
-const POINTS_HEADING = heading('Points? clés');
-const BULLET = /^[ \t]*(?:[-*•]|\d{1,2}[.)])[ \t]+/u;
+// A title alone on its line: "## Résumé", "**Points clés :**", "Points clés"…
+const titleLine = (names) => new RegExp(`^[ \\t]*(?:#{1,4}[ \\t]*)?(?:\\*\\*)?[ \\t]*(?:${names})[ \\t]*(?:\\*\\*)?[ \\t]*:?[ \\t]*(?:\\*\\*)?[ \\t]*$`, 'iu');
+const SUMMARY_TITLE = titleLine('Résumé|Synthèse|Summary');
+// The model may name the list otherwise: a good summary must not be lost over its title
+const POINTS_TITLE = titleLine('Points?[ -]cl[ée]s|Points? importants?|Points? essentiels?|[ÀA] retenir|Key points');
+const OTHER_HEADING = /^[ \t]*#{1,6}[ \t]/u;            // "# Titre de l'article"…
+const RULE = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/u;     // ---, ***, ___
+const BULLET = /^([ \t]*)(?:[-*•–—]|\d{1,2}[.)])[ \t]+/u;
 
-// { summary, keyPoints } from the local model's Markdown answer (see LOCAL_FORMAT)
+// { summary, keyPoints } from the local model's Markdown answer (see LOCAL_FORMAT). Throws when
+// the answer has neither title: it isn't a summary (a tutorial, an apology…).
 export function parseMarkdownAnswer(text, { cutOff = false } = {}) {
-  const t = text.replace(/^\s*```\w*\n?/u, '').replace(/\n?```\s*$/u, '');
-  const points = t.match(POINTS_HEADING);
-  if (!points) throw new Error('no key points section');
-  const summaryHeading = t.slice(0, points.index).match(SUMMARY_HEADING);
-  const summary = t.slice(summaryHeading ? summaryHeading.index + summaryHeading[0].length : 0, points.index)
-    .split('\n').map((l) => l.trim()).filter(Boolean).join(' ')
-    // An inline label ("**Résumé :** Le…", "Résumé : Le…"), not the word starting a sentence
-    .replace(/^(?:\*\*Résumé\s*:?\s*\*\*\s*:?|Résumé\s*:)\s*/iu, '');
+  const lines = text.replace(/^\s*```\w*\n?/u, '').replace(/\n?```\s*$/u, '').split('\n');
+  const pointsAt = lines.findIndex((l) => POINTS_TITLE.test(l));
+  const summaryAt = lines.findIndex((l, i) => SUMMARY_TITLE.test(l) && (pointsAt < 0 || i < pointsAt));
+  if (pointsAt < 0 && summaryAt < 0) throw new Error('answer not in the expected format');
+
+  // Summary: from its title (else the top) to the list's title, or to the first bullet
+  // when the list has no title; separators and other titles left out
+  const summary = [];
+  let i = summaryAt + 1;
+  for (; i < lines.length && i !== pointsAt; i++) {
+    const line = lines[i];
+    if (!line.trim() || RULE.test(line) || OTHER_HEADING.test(line)) continue;
+    if (BULLET.test(line)) {
+      if (pointsAt < 0 && summary.length) break;   // untitled list: it starts here
+      summary.push(line.replace(BULLET, '').trim());   // a summary written as bullets
+    } else summary.push(line.trim());
+  }
+
+  // Key points: bullets; a line right under a point goes on with it, a nested bullet joins
+  // its point, text after a blank line is a comment and ends the list
   const keyPoints = [];
-  for (const line of t.slice(points.index + points[0].length).split('\n')) {
-    if (!line.trim()) continue;
-    if (/^\s*#/.test(line)) break;            // another section: the model went on with something else
-    if (!BULLET.test(line)) {
-      if (keyPoints.length) break;            // text after the list: a comment, not a point
-      continue;
+  let indent = null;
+  let blank = false;
+  for (let j = pointsAt >= 0 ? pointsAt + 1 : i; j < lines.length; j++) {
+    const line = lines[j];
+    if (!line.trim()) { blank = true; continue; }
+    if (OTHER_HEADING.test(line) || SUMMARY_TITLE.test(line) || POINTS_TITLE.test(line)) break;
+    if (RULE.test(line)) { if (keyPoints.length) break; continue; }
+    const bullet = line.match(BULLET);
+    const content = line.replace(BULLET, '').trim();
+    if (bullet) {
+      indent ??= bullet[1].length;
+      if (bullet[1].length > indent && keyPoints.length) keyPoints[keyPoints.length - 1] += ` — ${content}`;
+      else keyPoints.push(content);
+    } else if (keyPoints.length) {
+      if (blank) break;
+      keyPoints[keyPoints.length - 1] += ` ${content}`;
     }
-    keyPoints.push(line.replace(BULLET, '').trim());
+    blank = false;
   }
   // The answer stopped at the token limit: the last point may be cut
   if (cutOff) keyPoints.pop();
-  return { summary, keyPoints: keyPoints.filter(Boolean) };
+  return { summary: summary.join(' ').replace(/^(?:\*\*Résumé\s*:?\s*\*\*\s*:?|Résumé\s*:)\s*/iu, ''), keyPoints: keyPoints.filter(Boolean) };
 }
 
 export const aiSummaryEnabled = () => Boolean(process.env.OLLAMA_URL || process.env.ANTHROPIC_API_KEY);
