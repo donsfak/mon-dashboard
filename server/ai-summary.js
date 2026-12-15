@@ -137,53 +137,81 @@ const POINTS_TITLE = titleLine('Points?[ -]cl[ée]s|Points? importants?|Points? 
 const OTHER_HEADING = /^[ \t]*#{1,6}[ \t]/u;            // "# Titre de l'article"…
 const RULE = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/u;     // ---, ***, ___
 const BULLET = /^([ \t]*)(?:[-*•–—]|\d{1,2}[.)])[ \t]+/u;
+const BOLD_LINE = /^[ \t]*\*\*[^*]+\*\*[ \t]*:?[ \t]*$/u;   // "**Résumé de l'article**": a title
+const MAX_KEY_POINTS = 8;
+// Indent in columns: a tab counts as 4 spaces
+const width = (indent) => indent.replace(/\t/g, '    ').length;
+// A line that goes on with the point above it: indented, or the sentence continues ("et…",
+// "(…"). An unindented line starting a new sentence is the model's comment on its list.
+const CONTINUES = /^(?:[ \t]+|[\p{Ll}\d(,;:–—-])/u;
 
-// { summary, keyPoints } from the local model's Markdown answer (see LOCAL_FORMAT). Throws when
-// the answer has neither title: it isn't a summary (a tutorial, an apology…).
+// { summary, keyPoints } from the local model's Markdown answer (see LOCAL_FORMAT). Sections
+// are read in any order, each up to the next title. Throws when the answer has neither title:
+// it isn't a summary (a tutorial, an apology…).
 export function parseMarkdownAnswer(text, { cutOff = false } = {}) {
   const lines = text.replace(/^\s*```\w*\n?/u, '').replace(/\n?```\s*$/u, '').split('\n');
+  const summaryAt = lines.findIndex((l) => SUMMARY_TITLE.test(l));
   const pointsAt = lines.findIndex((l) => POINTS_TITLE.test(l));
-  const summaryAt = lines.findIndex((l, i) => SUMMARY_TITLE.test(l) && (pointsAt < 0 || i < pointsAt));
   if (pointsAt < 0 && summaryAt < 0) throw new Error('answer not in the expected format');
+  const sectionEnd = (start) => {
+    const next = [summaryAt, pointsAt].filter((t) => t > start);
+    return next.length ? Math.min(...next) : lines.length;
+  };
 
-  // Summary: from its title (else the top) to the list's title, or to the first bullet
-  // when the list has no title; separators and other titles left out
+  // Summary: its section, or the top of the answer when it has no title. Separators, titles
+  // and bold title lines are left out. With an untitled list, the list starts at the first
+  // bullet after a blank line or a paragraph; bullets before it are a summary written as such.
   const summary = [];
-  let i = summaryAt + 1;
-  for (; i < lines.length && i !== pointsAt; i++) {
+  let listAt = -1;
+  const summaryFrom = summaryAt + 1;
+  const summaryTo = summaryAt >= 0 ? sectionEnd(summaryAt) : pointsAt;
+  let afterBreak = false;
+  for (let i = summaryFrom; i < summaryTo; i++) {
     const line = lines[i];
-    if (!line.trim() || RULE.test(line) || OTHER_HEADING.test(line)) continue;
+    if (!line.trim()) { afterBreak = true; continue; }
+    if (RULE.test(line) || OTHER_HEADING.test(line) || BOLD_LINE.test(line)) continue;
     if (BULLET.test(line)) {
-      if (pointsAt < 0 && summary.length) break;   // untitled list: it starts here
-      summary.push(line.replace(BULLET, '').trim());   // a summary written as bullets
-    } else summary.push(line.trim());
+      if (pointsAt < 0 && afterBreak && summary.length) { listAt = i; break; }
+      summary.push(line.replace(BULLET, '').trim());
+      afterBreak = false;
+    } else {
+      summary.push(line.trim());
+      afterBreak = true;   // a paragraph: a bullet right under it starts the list
+    }
   }
 
-  // Key points: bullets; a line right under a point goes on with it, a nested bullet joins
-  // its point, text after a blank line is a comment and ends the list
+  // Key points: bullets. A continuation line joins its point, a deeper bullet joins its point
+  // too, a bold line is a group label; a comment, a blank line followed by text, or another
+  // title ends the list.
   const keyPoints = [];
+  const pointsFrom = pointsAt >= 0 ? pointsAt + 1 : listAt;
+  const pointsTo = pointsAt >= 0 ? sectionEnd(pointsAt) : listAt >= 0 ? lines.length : -1;
   let indent = null;
   let blank = false;
-  for (let j = pointsAt >= 0 ? pointsAt + 1 : i; j < lines.length; j++) {
-    const line = lines[j];
+  for (let i = pointsFrom; i >= 0 && i < pointsTo; i++) {
+    const line = lines[i];
     if (!line.trim()) { blank = true; continue; }
-    if (OTHER_HEADING.test(line) || SUMMARY_TITLE.test(line) || POINTS_TITLE.test(line)) break;
+    if (OTHER_HEADING.test(line)) break;
     if (RULE.test(line)) { if (keyPoints.length) break; continue; }
+    if (BOLD_LINE.test(line)) { blank = false; continue; }
     const bullet = line.match(BULLET);
     const content = line.replace(BULLET, '').trim();
     if (bullet) {
-      indent ??= bullet[1].length;
-      if (bullet[1].length > indent && keyPoints.length) keyPoints[keyPoints.length - 1] += ` — ${content}`;
+      indent ??= width(bullet[1]);
+      if (width(bullet[1]) >= indent + 2 && keyPoints.length) keyPoints[keyPoints.length - 1] += ` — ${content}`;
       else keyPoints.push(content);
     } else if (keyPoints.length) {
-      if (blank) break;
+      if (blank || !CONTINUES.test(line)) break;
       keyPoints[keyPoints.length - 1] += ` ${content}`;
     }
     blank = false;
   }
   // The answer stopped at the token limit: the last point may be cut
   if (cutOff) keyPoints.pop();
-  return { summary: summary.join(' ').replace(/^(?:\*\*Résumé\s*:?\s*\*\*\s*:?|Résumé\s*:)\s*/iu, ''), keyPoints: keyPoints.filter(Boolean) };
+  return {
+    summary: summary.join(' ').replace(/^(?:\*\*Résumé\s*:?\s*\*\*\s*:?|Résumé\s*:)\s*/iu, ''),
+    keyPoints: keyPoints.filter(Boolean).slice(0, MAX_KEY_POINTS)
+  };
 }
 
 export const aiSummaryEnabled = () => Boolean(process.env.OLLAMA_URL || process.env.ANTHROPIC_API_KEY);
