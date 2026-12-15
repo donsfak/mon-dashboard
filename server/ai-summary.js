@@ -141,10 +141,11 @@ const OTHER_HEADING = /^[ \t]*#{1,6}[ \t]/u;            // "# Titre de l'article
 const RULE = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/u;     // ---, ***, ___
 const BULLET = /^([ \t]*)(?:[-*•–—]|\d{1,2}[.)])[ \t]+/u;
 const BOLD_LINE = /^[ \t]*\*\*[^*]+\*\*[ \t]*:?[ \t]*$/u;   // "**Résumé de l'article**": a title
-// Sections a model adds after its list: they end it, even when made of bullets
-const OTHER_SECTION = /^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*)?[ \t]*(?:Sources?|Liens?|Références?|Ressources?|Pour aller plus loin|[ÀA] lire aussi|Voir aussi|Conclusion|Notes?)\b/iu;
-// A point that is only a link (a source, not a key point)
-const ONLY_LINK = /^(?:<?https?:\/\/\S+>?|\[[^\]]*\]\(\S+\))$/u;
+// Sections a model adds around its list ("## Sources", "**Pour aller plus loin :**"): whole
+// titles only, so a group of points such as "### Sources de la menace" stays a group
+const OTHER_SECTION = titleLine('Sources?|Liens?|Références?|Ressources?|Pour aller plus loin|[ÀA] lire aussi|Voir aussi|Conclusion|Notes?');
+// A bare URL is a source, not a key point (a link with its text, "[CVE-2026-1234](…)", is kept)
+const BARE_URL = /^<?https?:\/\/\S+>?$/u;
 const LONE_MARKER = /^[ \t]*(?:[-*•–—]|\d{1,2}[.)])[ \t]*$/u;  // a bullet with nothing after it
 const MAX_KEY_POINTS = 8;
 // Indent in columns: a tab counts as 4 spaces
@@ -183,6 +184,7 @@ export function parseMarkdownAnswer(text, { cutOff = false } = {}) {
   for (let i = summaryFrom; i < summaryTo; i++) {
     const line = lines[i];
     if (!line.trim()) { afterBreak = true; continue; }
+    if (OTHER_SECTION.test(line)) break;   // "## Sources": nothing after it is the summary or the list
     if (RULE.test(line) || OTHER_HEADING.test(line) || BOLD_LINE.test(line)) continue;
     if (BULLET.test(line)) {
       if (pointsAt < 0 && afterBreak && summary.length) { listAt = i; break; }
@@ -211,7 +213,7 @@ export function parseMarkdownAnswer(text, { cutOff = false } = {}) {
     const line = lines[i];
     if (!line.trim() || LONE_MARKER.test(line)) { blank = true; continue; }
     if (RULE.test(line)) { blank = true; continue; }   // only ends the list if text follows
-    if (OTHER_SECTION.test(line) && (OTHER_HEADING.test(line) || BOLD_LINE.test(line))) break;
+    if (OTHER_SECTION.test(line)) break;
     if (OTHER_HEADING.test(line)) {
       const level = line.match(/^[ \t]*(#+)/)[1].length;
       if (level > listLevel && nextIsBullet(i + 1)) { blank = false; continue; }   // "### Impact" over its points
@@ -234,7 +236,7 @@ export function parseMarkdownAnswer(text, { cutOff = false } = {}) {
   if (cutOff) keyPoints.pop();
   return {
     summary: summary.join(' ').replace(/^(?:\*\*Résumé\s*:?\s*\*\*\s*:?|Résumé\s*:)\s*/iu, ''),
-    keyPoints: keyPoints.filter((p) => p && !ONLY_LINK.test(p)).slice(0, MAX_KEY_POINTS)
+    keyPoints: keyPoints.filter((p) => p && !BARE_URL.test(p)).slice(0, MAX_KEY_POINTS)
   };
 }
 
