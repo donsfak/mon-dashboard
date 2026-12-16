@@ -5,6 +5,7 @@ import { API_BASE } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useNow } from '../../lib/hooks';
 import type { SpotifyTrack } from '../../types';
+import { IconButton } from '../ui/IconButton';
 import { EmptyMessage, StateMessage } from '../ui/StateMessage';
 import { LogoChip } from '../ui/AppLogo';
 import { Tile, TileHeader } from '../ui/Tile';
@@ -124,9 +125,7 @@ export function NowPlayingTile({ className = '' }: { className?: string }) {
             )}
 
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => void control('previous')} disabled={pending !== null} className={`${button} h-10 w-10 text-slate-300 hover:bg-white/10 hover:text-white`} aria-label="Titre précédent">
-                <SkipBack className="h-5 w-5" aria-hidden />
-              </button>
+              <IconButton onClick={() => void control('previous')} disabled={pending !== null} icon={SkipBack} size="md" shape="round" className="text-slate-300" label="Titre précédent" />
               <button
                 type="button"
                 onClick={() => void control(s.isPlaying ? 'pause' : 'play')}
@@ -136,9 +135,7 @@ export function NowPlayingTile({ className = '' }: { className?: string }) {
               >
                 {s.isPlaying ? <Pause className="h-5 w-5" aria-hidden /> : <Play className="h-5 w-5 translate-x-px" aria-hidden />}
               </button>
-              <button type="button" onClick={() => void control('next')} disabled={pending !== null} className={`${button} h-10 w-10 text-slate-300 hover:bg-white/10 hover:text-white`} aria-label="Titre suivant">
-                <SkipForward className="h-5 w-5" aria-hidden />
-              </button>
+              <IconButton onClick={() => void control('next')} disabled={pending !== null} icon={SkipForward} size="md" shape="round" className="text-slate-300" label="Titre suivant" />
 
               <div className="ml-auto flex items-center gap-3 text-sm">
                 {track.url && (

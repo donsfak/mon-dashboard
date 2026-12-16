@@ -9,6 +9,7 @@ import { timeAgo } from '../../lib/format';
 import { useNow } from '../../lib/hooks';
 import { OBSIDIAN_FOLDER, OBSIDIAN_GENERAL_FOLDER, OBSIDIAN_MOC, OBSIDIAN_VAULT, THEME_DOT } from '../../config/watch';
 import type { WatchItem, WatchSummary } from '../../types';
+import { IconButton } from '../ui/IconButton';
 import { EmptyMessage, StateMessage } from '../ui/StateMessage';
 import { Tile } from '../ui/Tile';
 
@@ -152,7 +153,6 @@ function ItemRow({ item, section, read, saved, obsidian, onOpen, onToggleRead, o
   onObsidianHint: () => void;   // pointer / focus on the button: start the summary
   themeLabel: (id: string) => string;
 }) {
-  const action = 'grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-500 transition-colors hover:bg-white/10 hover:text-white';
   const theme = item.themes[0];
   return (
     <li className={`group flex gap-3 rounded-2xl px-3 py-3 transition-colors hover:bg-white/[0.04] ${read ? 'opacity-55' : ''}`}>
@@ -194,27 +194,25 @@ function ItemRow({ item, section, read, saved, obsidian, onOpen, onToggleRead, o
         </p>
       </div>
       <div className="flex shrink-0 items-start gap-0.5 opacity-70 transition-opacity group-hover:opacity-100">
-        <button type="button" onClick={onToggleSaved} className={action} aria-label={saved ? 'Retirer de « À lire plus tard »' : 'Lire plus tard'} title={saved ? 'Retirer de « À lire plus tard »' : 'Lire plus tard'}>
+        <IconButton onClick={onToggleSaved} label={saved ? 'Retirer de « À lire plus tard »' : 'Lire plus tard'}>
           {saved ? <BookmarkCheck className="h-4 w-4 text-amber-300" aria-hidden /> : <Bookmark className="h-4 w-4" aria-hidden />}
-        </button>
-        <button
-          type="button"
+        </IconButton>
+        <IconButton
           onClick={onObsidian}
           onPointerEnter={onObsidianHint}
           onFocus={onObsidianHint}
-          disabled={obsidian === 'loading'}
-          aria-busy={obsidian === 'loading'}
-          className={`${action} disabled:cursor-wait ${obsidian === 'ready' ? 'bg-violet-500/20 ring-1 ring-inset ring-violet-400/50' : ''}`}
-          aria-label={obsidian === 'ready' ? `Résumé prêt — envoyer vers Obsidian (${section})` : `Envoyer le résumé vers Obsidian (${section})`}
+          busy={obsidian === 'loading'}
+          className={obsidian === 'ready' ? 'bg-violet-500/20 ring-1 ring-inset ring-violet-400/50' : ''}
+          label={obsidian === 'ready' ? `Résumé prêt — envoyer vers Obsidian (${section})` : `Envoyer le résumé vers Obsidian (${section})`}
           title={obsidian === 'loading' ? 'Résumé en cours…' : obsidian === 'ready' ? `Résumé prêt — clique pour l’envoyer (${section})` : `Envoyer le résumé vers Obsidian — ${section}`}
         >
           {obsidian === 'loading'
             ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             : <img src="/icons/obsidian.svg" alt="" className="h-4 w-4" />}
-        </button>
-        <button type="button" onClick={onToggleRead} className={action} aria-label={read ? 'Marquer comme non lu' : 'Marquer comme lu'} title={read ? 'Marquer comme non lu' : 'Marquer comme lu'}>
+        </IconButton>
+        <IconButton onClick={onToggleRead} label={read ? 'Marquer comme non lu' : 'Marquer comme lu'}>
           <Check className={`h-4 w-4 ${read ? 'text-emerald-300' : ''}`} aria-hidden />
-        </button>
+        </IconButton>
       </div>
     </li>
   );
@@ -249,16 +247,16 @@ export function WatchRefresh() {
       <span className={failed ? 'text-rose-300' : undefined}>
         {failed ? 'Actualisation impossible' : busy ? 'Actualisation…' : newest ? `Flux mis à jour ${timeAgo(new Date(newest))}` : 'Flux en cours de chargement'}
       </span>
-      <button
-        type="button"
+      <IconButton
         onClick={() => void refresh()}
-        disabled={busy}
-        className="-my-0.5 -mr-1.5 grid h-6 w-6 place-items-center rounded-full text-slate-400 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait"
-        aria-label="Actualiser la veille"
+        busy={busy}
+        icon={RefreshCw}
+        size="xs"
+        shape="round"
+        className="-my-0.5 -mr-1.5"
+        label="Actualiser la veille"
         title="Actualiser la veille (récupère les flux maintenant)"
-      >
-        <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden />
-      </button>
+      />
     </span>
   );
 }
