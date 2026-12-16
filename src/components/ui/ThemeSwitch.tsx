@@ -14,7 +14,7 @@ export function ThemeSwitch({ className = '' }: { className?: string }) {
       aria-label="Thème sombre"
       title={dark ? 'Passer au thème clair' : 'Passer au thème sombre'}
       onClick={toggle}
-      className={`relative flex h-7 w-[52px] shrink-0 items-center justify-between rounded-full border border-white/[0.08] bg-white/[0.05] px-1.5 text-slate-500 transition-colors hover:border-white/[0.18] ${className}`}
+      className={`relative flex h-7 w-[52px] shrink-0 items-center justify-between rounded-full border border-line-strong bg-surface-2 px-1.5 text-slate-500 transition-colors hover:border-white/20 ${className}`}
     >
       <span
         aria-hidden

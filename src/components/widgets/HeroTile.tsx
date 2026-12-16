@@ -68,7 +68,7 @@ export function HeroTile({ className = '' }: { className?: string }) {
       </div>
 
       {/* At-a-glance stack status — live signal rather than decoration */}
-      <div className="relative mt-auto border-t border-white/[0.06] pt-5">
+      <div className="relative mt-auto border-t border-line pt-5">
         <p className="eyebrow mb-3">Stack multimédia</p>
         <ul className="flex flex-wrap gap-2">
           {live.map((s) => (
@@ -77,7 +77,7 @@ export function HeroTile({ className = '' }: { className?: string }) {
                 href={s.href}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-sm text-slate-300 transition-colors hover:border-violet-400/40 hover:text-white"
+                className="flex items-center gap-2 rounded-full border border-line-strong bg-surface-1 px-3 py-1.5 text-sm text-slate-300 transition-colors hover:border-violet-400/40 hover:text-white"
               >
                 <StatusDot tone={healthTone[s.health]} />
                 {s.title}

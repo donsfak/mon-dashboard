@@ -36,6 +36,17 @@ export default {
         white: varColor('ink'),
         snow: '#ffffff',
         ...palette,
+        // Surfaces and hairlines inside tiles: the ink at fixed opacities, so they follow the
+        // theme (and .theme-dark). surface-1 for inset fills (wells, chips, segmented controls),
+        // surface-2 for raised ones; line for borders, dividers and rings, line-strong to stand out.
+        'surface-1': 'rgb(var(--c-ink) / 0.03)',
+        'surface-2': 'rgb(var(--c-ink) / 0.06)',
+        line: 'rgb(var(--c-ink) / 0.06)',
+        'line-strong': 'rgb(var(--c-ink) / 0.1)',
+      },
+      fontSize: {
+        // Captions, badges, fine print under a figure
+        '2xs': '0.6875rem',
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],

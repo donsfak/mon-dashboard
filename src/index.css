@@ -134,7 +134,7 @@
 
   /* Small inset panel inside a tile */
   .well {
-    @apply rounded-2xl border border-white/[0.06] bg-white/[0.03];
+    @apply rounded-2xl border border-line bg-surface-1;
   }
 
   .eyebrow {
@@ -147,7 +147,7 @@
 
   /* Segmented control (filters) */
   .segmented {
-    @apply inline-flex gap-1 rounded-full border border-white/[0.06] bg-white/[0.03] p-1;
+    @apply inline-flex gap-1 rounded-full border border-line bg-surface-1 p-1;
   }
   .segmented > button {
     @apply rounded-full px-3 py-1 text-xs font-medium text-slate-400 transition-colors hover:text-slate-200;

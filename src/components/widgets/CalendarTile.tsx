@@ -20,7 +20,7 @@ export function CalendarTile({ className = '' }: { className?: string }) {
       />
       <div className="grid grid-cols-7 gap-1 text-center text-sm">
         {WEEK_DAYS.map((d, i) => (
-          <div key={i} className={`pb-1.5 text-[11px] font-semibold ${i >= 5 ? 'text-violet-300/70' : 'text-slate-500'}`}>{d}</div>
+          <div key={i} className={`pb-1.5 text-2xs font-semibold ${i >= 5 ? 'text-violet-300/70' : 'text-slate-500'}`}>{d}</div>
         ))}
         {Array.from({ length: leadingBlanks }, (_, i) => <div key={`blank-${i}`} />)}
         {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
@@ -32,7 +32,7 @@ export function CalendarTile({ className = '' }: { className?: string }) {
               className={`grid h-9 place-items-center rounded-xl tabular-nums transition-colors ${
                 isToday
                   ? 'bg-gradient-to-br from-cyan-400 via-violet-500 to-fuchsia-500 font-semibold text-snow shadow-lg shadow-violet-500/30'
-                  : 'text-slate-300 hover:bg-white/[0.06]'
+                  : 'text-slate-300 hover:bg-surface-2'
               }`}
             >
               {day}

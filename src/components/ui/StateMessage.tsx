@@ -8,8 +8,8 @@ export function StateMessage({ state, service, compact = false }: { state: Fetch
   if (state === 'loading') {
     return (
       <div className={`space-y-2.5 ${compact ? 'py-1' : 'py-3'}`} aria-busy="true" aria-label="Chargement">
-        <div className="h-3 w-3/4 animate-pulse rounded-full bg-white/[0.07]" />
-        <div className="h-3 w-1/2 animate-pulse rounded-full bg-white/[0.05]" />
+        <div className="h-3 w-3/4 animate-pulse rounded-full bg-surface-2" />
+        <div className="h-3 w-1/2 animate-pulse rounded-full bg-surface-2" />
       </div>
     );
   }

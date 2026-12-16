@@ -7,6 +7,7 @@
     theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   }
   document.documentElement.dataset.theme = theme;
+  // Runs before the stylesheet loads, so it can't read --c-bg: keep in sync with tailwind.config.js
   var meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = theme === 'light' ? '#f1f4fa' : '#05070d';
 })();

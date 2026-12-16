@@ -34,7 +34,7 @@ export function WeatherTile({ className = '' }: { className?: string }) {
               </p>
               <p className="mt-2 text-sm capitalize text-slate-400">{w.description}</p>
             </div>
-            <span className="grid h-20 w-20 shrink-0 place-items-center rounded-full bg-white/[0.04] ring-1 ring-inset ring-white/[0.06]">
+            <span className="grid h-20 w-20 shrink-0 place-items-center rounded-full bg-surface-1 ring-1 ring-inset ring-line">
               <Icon className={`h-11 w-11 ${color} drop-shadow-[0_0_16px_currentColor]`} aria-hidden />
             </span>
           </div>

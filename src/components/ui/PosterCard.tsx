@@ -16,7 +16,7 @@ export function PosterCard({ poster, title, subtitle, topLeft, topRight, progres
 
   return (
     <article className="group w-36 shrink-0 sm:w-44">
-      <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-white/[0.07] bg-slate-800/60 shadow-lg shadow-black/30 transition-[transform,box-shadow] duration-300 group-hover:-translate-y-1 group-hover:shadow-xl group-hover:shadow-violet-500/20 motion-reduce:transition-none motion-reduce:group-hover:translate-y-0">
+      <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-line bg-slate-800/60 shadow-lg shadow-black/30 transition-[transform,box-shadow] duration-300 group-hover:-translate-y-1 group-hover:shadow-xl group-hover:shadow-violet-500/20 motion-reduce:transition-none motion-reduce:group-hover:translate-y-0">
         {showImage ? (
           <img
             src={poster}
@@ -49,7 +49,7 @@ export function PosterCard({ poster, title, subtitle, topLeft, topRight, progres
 
 export function Badge({ children, className }: { children: ReactNode; className: string }) {
   return (
-    <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider shadow-sm backdrop-blur ${className}`}>
+    <span className={`rounded-md px-1.5 py-0.5 text-2xs font-bold uppercase tracking-wider shadow-sm backdrop-blur ${className}`}>
       {children}
     </span>
   );

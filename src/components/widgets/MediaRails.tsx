@@ -25,7 +25,7 @@ function Rail({ icon, title, count, state, service, empty, children }: {
           <IconChip icon={icon} accent="violet" />
           <h3 className="font-display text-[15px] font-semibold tracking-tight text-white">{title}</h3>
         </div>
-        {state === 'ok' && count != null && <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-xs tabular-nums text-slate-400">{count} élément{count > 1 ? 's' : ''}</span>}
+        {state === 'ok' && count != null && <span className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs tabular-nums text-slate-400">{count} élément{count > 1 ? 's' : ''}</span>}
       </div>
       {state !== 'ok' ? <StateMessage state={state} service={service} />
         : count === 0 ? <EmptyMessage>{empty}</EmptyMessage>
@@ -99,7 +99,7 @@ export function RecentlyAdded() {
 function RequestCard({ r }: { r: SeerrRequest }) {
   const status = requestStatus(r);
   return (
-    <article className="relative flex h-44 w-[22rem] shrink-0 overflow-hidden rounded-2xl border border-white/[0.07] bg-slate-900/60">
+    <article className="relative flex h-44 w-[22rem] shrink-0 overflow-hidden rounded-2xl border border-line bg-slate-900/60">
       {r.poster && <img src={r.poster} alt="" aria-hidden loading="lazy" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-md" />}
       <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/85 to-slate-950/40" />
       <div className="relative flex w-full gap-3 p-3">
@@ -116,14 +116,14 @@ function RequestCard({ r }: { r: SeerrRequest }) {
               <div className="flex items-center gap-1.5 text-xs text-slate-300">
                 {r.avatar
                   ? <img src={r.avatar} alt="" className="h-5 w-5 rounded-full ring-1 ring-white/10" />
-                  : <span className="grid h-5 w-5 place-items-center rounded-full bg-cyan-500/20 text-[10px] text-cyan-200">{r.requestedBy[0]?.toUpperCase()}</span>}
+                  : <span className="grid h-5 w-5 place-items-center rounded-full bg-cyan-500/20 text-2xs text-cyan-200">{r.requestedBy[0]?.toUpperCase()}</span>}
                 <span className="truncate">{r.requestedBy}</span>
               </div>
             )}
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ring-inset ${status.cls}`}>{status.label}</span>
+              <span className={`rounded-full px-2.5 py-0.5 text-2xs font-medium ring-1 ring-inset ${status.cls}`}>{status.label}</span>
               {r.seasons.length > 0 && (
-                <span className="text-[11px] text-slate-400">S{r.seasons.join(', S')}</span>
+                <span className="text-2xs text-slate-400">S{r.seasons.join(', S')}</span>
               )}
             </div>
           </div>

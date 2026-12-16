@@ -175,7 +175,7 @@ export function RecentTracksTile({ className = '' }: { className?: string }) {
                 href={t.url ?? undefined}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-white/[0.05]"
+                className="flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-surface-2"
               >
                 <Cover track={t} size="sm" />
                 <div className="min-w-0 flex-1">

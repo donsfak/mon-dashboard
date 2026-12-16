@@ -28,12 +28,12 @@ function ServiceTile({ svc, featured }: { svc: LiveService; featured: boolean })
       <div className="relative flex items-start justify-between gap-3">
         <LogoChip src={svc.logo} />
         <div className="flex flex-col items-end gap-1.5">
-          <span className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs text-slate-300">
+          <span className="flex items-center gap-1.5 rounded-full border border-line-strong bg-surface-1 px-2.5 py-1 text-xs text-slate-300">
             <StatusDot tone={h.tone} pulse={svc.health === 'running'} />
             {h.label}
           </span>
           {svc.updateAvailable === true && (
-            <span className="flex items-center gap-1 rounded-full bg-amber-400/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 ring-1 ring-inset ring-amber-400/30">
+            <span className="flex items-center gap-1 rounded-full bg-amber-400/15 px-2.5 py-1 text-2xs font-semibold text-amber-200 ring-1 ring-inset ring-amber-400/30">
               <CircleArrowUp className="h-3 w-3" aria-hidden />
               Mise à jour
             </span>
@@ -49,7 +49,7 @@ function ServiceTile({ svc, featured }: { svc: LiveService; featured: boolean })
         <p className="text-sm text-slate-400">{svc.description}</p>
       </div>
 
-      <dl className="relative mt-auto space-y-1.5 border-t border-white/[0.06] pt-4 text-sm">
+      <dl className="relative mt-auto space-y-1.5 border-t border-line pt-4 text-sm">
         {svc.stats.length === 0 ? (
           <p className="text-slate-500">Pas de données en direct</p>
         ) : svc.stats.map((s) => (
