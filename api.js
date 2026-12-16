@@ -494,9 +494,14 @@ app.get('/api/jellyfin/image/:itemId', async (req, res) => {
     if (!response.ok) {
       return res.status(response.status === 404 ? 404 : 502).end();
     }
+    // Served from the dashboard's own origin: only raster images, never HTML or SVG (scriptable)
+    const type = (response.headers.get('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+    if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(type)) {
+      return res.status(502).end();
+    }
     const buffer = Buffer.from(await response.arrayBuffer());
     res.set({
-      'Content-Type': response.headers.get('content-type') || 'image/jpeg',
+      'Content-Type': type,
       'Cache-Control': 'private, max-age=86400'
     });
     res.send(buffer);
@@ -1266,7 +1271,8 @@ const SPOTIFY_ACTIONS = {
 };
 
 app.post('/api/spotify/player/:action', async (req, res) => {
-  const action = SPOTIFY_ACTIONS[req.params.action];
+  // Own keys only: "constructor" or "toString" would otherwise come from Object.prototype
+  const action = Object.hasOwn(SPOTIFY_ACTIONS, req.params.action) ? SPOTIFY_ACTIONS[req.params.action] : null;
   if (!action) return res.status(404).json({ error: 'Unknown action' });
   if (!spotifyConfigured()) return res.status(400).json({ error: 'Spotify not configured' });
   try {
