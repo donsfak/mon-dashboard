@@ -13,6 +13,7 @@ import os from 'os';
 import { google } from 'googleapis';
 import { ipAllowlist, authRoutes, requireAuth, sameOriginOnly } from './server/security.js';
 import { watchRoutes } from './server/watch.js';
+import { tailscaleAuth, TailscaleAuthError, tailscaleConfigured, tailscaleTailnet } from './server/tailscale.js';
 import { warmUpLocalModel } from './server/ai-summary.js';
 import { requestTimeout } from './server/timeout.js';
 
@@ -331,14 +332,13 @@ app.get('/api/tailscale/devices', async (req, res) => {
     const cached = getCacheData('tailscaleDevices');
     if (cached) return res.json(cached);
 
-    const apiKey = process.env.TAILSCALE_API_KEY;
-    const tailnet = process.env.TAILSCALE_TAILNET;
-    if (!apiKey || !tailnet) {
+    if (!tailscaleConfigured()) {
       return res.status(400).json({ error: 'Tailscale not configured' });
     }
 
-    const authHeader = 'Basic ' + Buffer.from(apiKey + ':').toString('base64');
-    const response = await probe(`https://api.tailscale.com/api/v2/tailnet/${tailnet}/devices`, { 'Authorization': authHeader });
+    // OAuth client (never expires) or API key, see server/tailscale.js
+    const response = await probe(`https://api.tailscale.com/api/v2/tailnet/${tailscaleTailnet()}/devices`, { Authorization: await tailscaleAuth.header() });
+    if (response.status === 401 || response.status === 403) tailscaleAuth.invalidate();
     if (!response.ok) {
       const errorText = await response.text();
       console.error(`❌ Erreur Tailscale HTTP ${response.status}:`, errorText);
@@ -1315,16 +1315,24 @@ app.get('/api/system/status', async (req, res) => {
 
   // Tailscale Cloud API and Real-Debrid /user, in parallel, each with retry +
   // grace period (see settleHealth) so a single slow request doesn't flag an outage
-  const tsKey     = process.env.TAILSCALE_API_KEY;
-  const tsTailnet = process.env.TAILSCALE_TAILNET;
   const rdKey     = process.env.REAL_DEBRID_API_KEY;
   const notConfigured = { active: false, configured: false };
 
+  // A refused OAuth client is a credentials problem, reported at once like a rejected key
+  const checkTailscale = async () => {
+    let authorization;
+    try {
+      authorization = await tailscaleAuth.header();
+    } catch (err) {
+      return settleHealth('Tailscale', { ok: false, authError: err instanceof TailscaleAuthError, reason: err.message });
+    }
+    const health = await checkUpstream('Tailscale', `https://api.tailscale.com/api/v2/tailnet/${tailscaleTailnet()}/devices`, { Authorization: authorization });
+    if (health.reason === 'auth') tailscaleAuth.invalidate();
+    return health;
+  };
+
   const [tailscale, realDebrid] = await Promise.all([
-    tsKey && tsTailnet
-      ? checkUpstream('Tailscale', `https://api.tailscale.com/api/v2/tailnet/${tsTailnet}/devices`,
-          { Authorization: 'Basic ' + Buffer.from(tsKey + ':').toString('base64') })
-      : notConfigured,
+    tailscaleConfigured() ? checkTailscale() : notConfigured,
     rdKey
       ? checkUpstream('Real-Debrid', 'https://api.real-debrid.com/rest/1.0/user', { Authorization: `Bearer ${rdKey}` })
       : notConfigured
