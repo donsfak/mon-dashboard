@@ -15,7 +15,7 @@ const sizes = {
 const tones = {
   default: 'text-slate-400 hover:bg-white/10 hover:text-white',
   // Outlined, turns red on hover: actions that end something (sign out)
-  danger: 'border border-white/[0.08] bg-white/[0.04] text-slate-400 hover:border-rose-400/40 hover:text-rose-300',
+  danger: 'border border-line-strong bg-surface-1 text-slate-400 hover:border-rose-400/40 hover:text-rose-300',
 } as const;
 
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label' | 'children'> & {

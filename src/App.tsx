@@ -95,7 +95,7 @@ function Dashboard() {
         </main>
 
         <footer className="mx-auto max-w-[1360px] px-4 pb-8 sm:px-6 lg:px-10">
-          <p className="border-t border-white/[0.06] pt-6 text-center text-xs text-slate-500">
+          <p className="border-t border-line pt-6 text-center text-xs text-slate-500">
             MEDIAHUB · données actualisées en direct · mise en pause quand l'onglet est masqué
           </p>
         </footer>

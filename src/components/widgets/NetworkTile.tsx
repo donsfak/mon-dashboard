@@ -44,13 +44,13 @@ export function NetworkTile({ className = '' }: { className?: string }) {
                   <span className="flex items-center gap-2 text-slate-300">
                     <StatusDot tone={tone} />
                     {p.name}
-                    <span className="font-mono text-[11px] text-slate-500">{p.host}</span>
+                    <span className="font-mono text-2xs text-slate-500">{p.host}</span>
                   </span>
                   <span className={`font-mono font-medium tabular-nums ${toneText[tone]}`}>
                     {p.success ? `${p.avgLatency} ms` : 'hors ligne'}
                   </span>
                 </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+                <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
                   <div className={`h-full rounded-full bg-gradient-to-r ${toneBar[tone]}`} style={{ width: `${width}%` }} />
                 </div>
               </li>
@@ -70,9 +70,9 @@ export function NetworkTile({ className = '' }: { className?: string }) {
             ].map(({ icon: I, label, value, unit, color }) => (
               <div key={label}>
                 <p className={`font-display text-xl font-semibold tabular-nums ${running ? 'animate-pulse text-slate-600' : 'text-white'}`}>
-                  {value ?? '—'}<span className="ml-0.5 text-[11px] font-normal text-slate-500">{unit}</span>
+                  {value ?? '—'}<span className="ml-0.5 text-2xs font-normal text-slate-500">{unit}</span>
                 </p>
-                <p className="flex items-center justify-center gap-1 text-[11px] text-slate-500"><I className={`h-3 w-3 ${color}`} aria-hidden />{label}</p>
+                <p className="flex items-center justify-center gap-1 text-2xs text-slate-500"><I className={`h-3 w-3 ${color}`} aria-hidden />{label}</p>
               </div>
             ))}
           </div>
@@ -80,11 +80,11 @@ export function NetworkTile({ className = '' }: { className?: string }) {
             type="button"
             onClick={() => void measure()}
             disabled={running}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500/20 to-violet-500/20 py-2.5 text-sm font-medium text-slate-100 ring-1 ring-inset ring-white/[0.08] transition-[filter] hover:brightness-125 disabled:cursor-wait disabled:opacity-70"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500/20 to-violet-500/20 py-2.5 text-sm font-medium text-slate-100 ring-1 ring-inset ring-line-strong transition-[filter] hover:brightness-125 disabled:cursor-wait disabled:opacity-70"
           >
             {running ? <><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Test en cours… (~30 s)</> : 'Lancer un speedtest'}
           </button>
-          <p className="mt-2 truncate text-center text-[11px] text-slate-500">
+          <p className="mt-2 truncate text-center text-2xs text-slate-500">
             {failed ? <span className="text-rose-300">{failed}</span>
               : testedAt ? `${timeAgo(testedAt)}${speed?.server ? ` · ${speed.server}` : ''}`
               : 'Aucun test récent'}

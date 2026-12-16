@@ -80,7 +80,7 @@ export function LoginScreen({ configured, onSuccess }: { configured: boolean; on
                   placeholder="Mot de passe"
                   aria-invalid={error ? true : undefined}
                   aria-describedby={error ? 'login-error' : undefined}
-                  className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2.5 pl-10 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-cyan-400/50 focus:outline-none focus:ring-2 focus:ring-cyan-400/30"
+                  className="w-full rounded-xl border border-white/10 bg-surface-1 py-2.5 pl-10 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-cyan-400/50 focus:outline-none focus:ring-2 focus:ring-cyan-400/30"
                 />
               </div>
               {error && <p id="login-error" role="alert" className="text-xs text-rose-300">{error}</p>}

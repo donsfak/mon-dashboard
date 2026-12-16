@@ -92,7 +92,7 @@ export function CommandBar() {
                     href={`#${id}`}
                     aria-current={current ? 'true' : undefined}
                     className={`group relative flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium transition-colors ${
-                      current ? 'bg-white/[0.08] text-white' : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
+                      current ? 'bg-surface-2 text-white' : 'text-slate-400 hover:bg-surface-1 hover:text-slate-200'
                     }`}
                   >
                     {current && <span aria-hidden className="absolute inset-y-2 left-0 w-1 rounded-full bg-gradient-to-b from-cyan-400 to-violet-500" />}
@@ -127,7 +127,7 @@ export function CommandBar() {
         </div>
       </aside>
 
-      <header className="sticky top-0 z-50 border-b border-white/[0.06] bg-background/75 backdrop-blur-2xl lg:hidden">
+      <header className="sticky top-0 z-50 border-b border-line bg-background/75 backdrop-blur-2xl lg:hidden">
         <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
           <Logo compact />
           <div className="ml-auto flex items-center gap-2">
@@ -144,7 +144,7 @@ export function CommandBar() {
                   href={`#${id}`}
                   aria-current={active === id ? 'true' : undefined}
                   className={`flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                    active === id ? 'border-violet-400/30 bg-violet-500/15 text-white' : 'border-white/[0.06] bg-white/[0.03] text-slate-400 hover:text-slate-200'
+                    active === id ? 'border-violet-400/30 bg-violet-500/15 text-white' : 'border-line bg-surface-1 text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" aria-hidden />

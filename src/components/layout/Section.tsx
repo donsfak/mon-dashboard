@@ -26,8 +26,8 @@ export function Section({ id, eyebrow, title, aside, children }: {
           </p>
           <h2 id={`${id}-title`} className="mt-1.5 font-display text-[1.75rem] font-semibold leading-tight tracking-tight text-white">{title}</h2>
         </div>
-        <span aria-hidden className="mb-3 hidden h-px flex-1 bg-gradient-to-r from-white/[0.12] to-transparent sm:block" />
-        {aside && <div className="mb-2 ml-auto shrink-0 rounded-full border border-white/[0.06] bg-white/[0.03] px-3 py-1 text-xs text-slate-400 sm:ml-0">{aside}</div>}
+        <span aria-hidden className="mb-3 hidden h-px flex-1 bg-gradient-to-r from-white/10 to-transparent sm:block" />
+        {aside && <div className="mb-2 ml-auto shrink-0 rounded-full border border-line bg-surface-1 px-3 py-1 text-xs text-slate-400 sm:ml-0">{aside}</div>}
       </motion.header>
       {children}
     </motion.section>

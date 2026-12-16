@@ -24,7 +24,7 @@ const toneStyles: Record<Tone, { chip: string; row: string; pill: string }> = {
   ok:    { chip: 'bg-emerald-400/10 text-emerald-300 ring-emerald-400/20', row: '', pill: 'bg-emerald-500/10 text-emerald-300' },
   warn:  { chip: 'bg-amber-400/10 text-amber-300 ring-amber-400/20', row: 'bg-amber-500/[0.04]', pill: 'bg-amber-500/10 text-amber-300' },
   error: { chip: 'bg-rose-400/10 text-rose-300 ring-rose-400/20', row: 'bg-rose-500/[0.05]', pill: 'bg-rose-500/10 text-rose-300' },
-  idle:  { chip: 'bg-white/[0.04] text-slate-400 ring-white/[0.08]', row: '', pill: 'bg-white/[0.05] text-slate-400' },
+  idle:  { chip: 'bg-surface-1 text-slate-400 ring-line-strong', row: '', pill: 'bg-surface-2 text-slate-400' },
 };
 
 // "lscr.io/linuxserver/jellyfin:latest" → ["linuxserver/jellyfin", "latest"]
@@ -75,7 +75,7 @@ export function DockerTile({ className = '' }: { className?: string }) {
         icon={Boxes}
         accent="cyan"
         title="Conteneurs Docker"
-        meta={docker.state === 'ok' && <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 tabular-nums">{running}/{containers.length} actifs</span>}
+        meta={docker.state === 'ok' && <span className="rounded-full bg-surface-2 px-2.5 py-0.5 tabular-nums">{running}/{containers.length} actifs</span>}
       />
       {docker.state !== 'ok' ? (
         <StateMessage state={docker.state} service="Docker" />
@@ -88,7 +88,7 @@ export function DockerTile({ className = '' }: { className?: string }) {
             <SummaryStat label="Arrêtés" value={stopped} className={stopped > 0 ? 'text-rose-300' : 'text-slate-500'} />
           </dl>
           <div
-            className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded-full bg-white/[0.05]"
+            className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded-full bg-surface-2"
             role="img"
             aria-label={`${running} actifs, ${degraded} dégradés, ${stopped - degraded} arrêtés`}
           >
@@ -114,7 +114,7 @@ export function DockerTile({ className = '' }: { className?: string }) {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Rechercher…"
-                className="w-full rounded-full border border-white/[0.08] bg-white/[0.03] py-1.5 pl-8 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-violet-400/50 focus:outline-none focus:ring-2 focus:ring-violet-400/25"
+                className="w-full rounded-full border border-line-strong bg-surface-1 py-1.5 pl-8 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-violet-400/50 focus:outline-none focus:ring-2 focus:ring-violet-400/25"
               />
             </label>
           </div>
@@ -123,33 +123,33 @@ export function DockerTile({ className = '' }: { className?: string }) {
           {shown.length === 0 ? (
             <div className="mt-4"><EmptyMessage>{query ? `Aucun conteneur ne correspond à « ${query} »` : 'Aucun conteneur dans cette catégorie'}</EmptyMessage></div>
           ) : (
-            <ul className="well mt-4 max-h-[30rem] flex-1 divide-y divide-white/[0.05] overflow-y-auto">
+            <ul className="well mt-4 max-h-[30rem] flex-1 divide-y divide-line overflow-y-auto">
               {shown.map((c) => {
                 const tone = containerTone(c.state);
                 const styles = toneStyles[tone];
                 const [image, tag] = splitImage(c.image);
                 return (
-                  <li key={c.id} className={`flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-white/[0.03] ${styles.row}`}>
+                  <li key={c.id} className={`flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-1 ${styles.row}`}>
                     <span className={`relative grid h-9 w-9 shrink-0 place-items-center rounded-xl ring-1 ring-inset ${styles.chip}`}>
                       <Box className="h-4 w-4" aria-hidden />
                       <span className="absolute -right-0.5 -top-0.5"><StatusDot tone={tone} label={STATE_LABELS[c.state] ?? c.state} /></span>
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-slate-100">{c.name}</p>
-                      <p className="truncate font-mono text-[11px] text-slate-500" title={c.image}>
+                      <p className="truncate font-mono text-2xs text-slate-500" title={c.image}>
                         {image}{tag && <span className="text-violet-300/80">:{tag}</span>}
                       </p>
                     </div>
                     <div className="hidden min-w-0 shrink-0 flex-col items-end gap-1 sm:flex">
-                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${styles.pill}`}>{STATE_LABELS[c.state] ?? c.state}</span>
-                      <span className="max-w-[11rem] truncate text-[11px] text-slate-500" title={c.status}>{dockerStatusFr(c.status)}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-2xs font-medium ${styles.pill}`}>{STATE_LABELS[c.state] ?? c.state}</span>
+                      <span className="max-w-[11rem] truncate text-2xs text-slate-500" title={c.status}>{dockerStatusFr(c.status)}</span>
                     </div>
                     {c.port ? (
                       <a
                         href={`http://${systemData.ip}:${c.port}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex shrink-0 items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2 py-1 font-mono text-[11px] text-slate-300 transition-colors hover:border-violet-400/40 hover:text-white"
+                        className="flex shrink-0 items-center gap-1 rounded-lg border border-line-strong bg-surface-1 px-2 py-1 font-mono text-2xs text-slate-300 transition-colors hover:border-violet-400/40 hover:text-white"
                         title={`Ouvrir ${c.name} (port ${c.port})`}
                       >
                         :{c.port}<ArrowUpRight className="h-3 w-3" aria-hidden />
@@ -199,7 +199,7 @@ export function PlatformTile({ className = '' }: { className?: string }) {
       {status.state === 'error' || status.state === 'unconfigured' ? (
         <StateMessage state={status.state} service="État système" compact />
       ) : (
-        <ul className="divide-y divide-white/[0.05]">
+        <ul className="divide-y divide-line">
           <StatusRow label="Docker" status={docker} detail={docker?.active ? `${docker.running}/${docker.total} conteneurs` : undefined} />
           <StatusRow label="Tailscale VPN" status={s?.tailscale} />
           <StatusRow label="Real-Debrid" status={s?.realDebrid} />
@@ -255,13 +255,13 @@ export function TailscaleTile({ className = '' }: { className?: string }) {
           {devices.map((d) => {
             const Icon = deviceIcon(d.os);
             return (
-              <li key={d.id} className="flex items-center gap-3 rounded-2xl px-2.5 py-2 transition-colors hover:bg-white/[0.04]">
-                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ring-1 ring-inset ${d.status === 'online' ? 'bg-violet-400/10 text-violet-300 ring-violet-400/20' : 'bg-white/[0.03] text-slate-500 ring-white/[0.06]'}`}>
+              <li key={d.id} className="flex items-center gap-3 rounded-2xl px-2.5 py-2 transition-colors hover:bg-surface-1">
+                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ring-1 ring-inset ${d.status === 'online' ? 'bg-violet-400/10 text-violet-300 ring-violet-400/20' : 'bg-surface-1 text-slate-500 ring-line'}`}>
                   <Icon className="h-4 w-4" aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className={`truncate text-sm ${d.status === 'online' ? 'text-slate-200' : 'text-slate-500'}`}>{d.name}</p>
-                  <p className="font-mono text-[11px] text-slate-500">{d.ip}</p>
+                  <p className="font-mono text-2xs text-slate-500">{d.ip}</p>
                 </div>
                 <StatusDot tone={d.status === 'online' ? 'ok' : 'idle'} label={d.status === 'online' ? 'en ligne' : 'hors ligne'} />
               </li>

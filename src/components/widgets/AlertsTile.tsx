@@ -7,7 +7,7 @@ import { Tile, TileHeader } from '../ui/Tile';
 const levelStyle: Record<AlertLevel, { icon: typeof CircleAlert; row: string; glyph: string; bar: string }> = {
   error: { icon: CircleAlert,   row: 'border-rose-400/20 bg-rose-500/[0.07]',   glyph: 'text-rose-300',  bar: 'bg-rose-400' },
   warn:  { icon: TriangleAlert, row: 'border-amber-400/20 bg-amber-500/[0.07]', glyph: 'text-amber-300', bar: 'bg-amber-400' },
-  info:  { icon: ArrowUpRight,  row: 'border-white/[0.07] bg-white/[0.03]',     glyph: 'text-cyan-300',  bar: 'bg-cyan-400' },
+  info:  { icon: ArrowUpRight,  row: 'border-line bg-surface-1',     glyph: 'text-cyan-300',  bar: 'bg-cyan-400' },
 };
 
 export function AlertsTile({ className = '' }: { className?: string }) {
@@ -19,7 +19,7 @@ export function AlertsTile({ className = '' }: { className?: string }) {
         icon={Radar}
         accent="violet"
         title="À surveiller"
-        meta={alerts.length > 0 ? <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 tabular-nums">{alerts.length} signal{alerts.length > 1 ? 'aux' : ''}</span> : undefined}
+        meta={alerts.length > 0 ? <span className="rounded-full bg-surface-2 px-2.5 py-0.5 tabular-nums">{alerts.length} signal{alerts.length > 1 ? 'aux' : ''}</span> : undefined}
       />
       {alerts.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 py-6 text-center">

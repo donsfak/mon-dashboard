@@ -25,7 +25,7 @@ export function InboxTile({ className = '' }: { className?: string }) {
           )}
           <ul className="space-y-2">
             {inboxes.map((inbox) => (
-              <li key={inbox.email} className="well flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-white/[0.05]">
+              <li key={inbox.email} className="well flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-surface-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm text-slate-200">{inbox.label}</p>
                   <p className="truncate text-xs text-slate-500">{inbox.email}</p>

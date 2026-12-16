@@ -25,7 +25,7 @@ function ToolTile({ tool }: { tool: ToolConfig }) {
         <p className="text-sm text-slate-400">{tool.description}</p>
       </div>
 
-      <p className="relative mt-auto flex items-center gap-2 border-t border-white/[0.06] pt-4 text-sm text-slate-500">
+      <p className="relative mt-auto flex items-center gap-2 border-t border-line pt-4 text-sm text-slate-500">
         <MonitorUp className="h-4 w-4 shrink-0" aria-hidden />
         {tool.detail ?? 'Ouvrir sur le PC'}
       </p>

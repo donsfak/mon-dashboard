@@ -155,7 +155,7 @@ function ItemRow({ item, section, read, saved, obsidian, onOpen, onToggleRead, o
 }) {
   const theme = item.themes[0];
   return (
-    <li className={`group flex gap-3 rounded-2xl px-3 py-3 transition-colors hover:bg-white/[0.04] ${read ? 'opacity-55' : ''}`}>
+    <li className={`group flex gap-3 rounded-2xl px-3 py-3 transition-colors hover:bg-surface-1 ${read ? 'opacity-55' : ''}`}>
       <span aria-hidden className={`mt-2 h-2 w-2 shrink-0 rounded-full ${theme ? THEME_DOT[theme] ?? 'bg-slate-500' : 'bg-slate-500'}`} title={theme ? themeLabel(theme) : undefined} />
       <div className="min-w-0 flex-1">
         <a
@@ -356,7 +356,7 @@ export function WatchSection() {
               aria-selected={active}
               onClick={() => { setTab(t.id); setLimit(PAGE); }}
               className={`flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors ${
-                active ? 'border-violet-400/40 bg-violet-500/15 text-white' : 'border-white/[0.07] bg-white/[0.03] text-slate-400 hover:text-white'
+                active ? 'border-violet-400/40 bg-violet-500/15 text-white' : 'border-line bg-surface-1 text-slate-400 hover:text-white'
               }`}
             >
               {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden /> : <span aria-hidden className={`h-2 w-2 rounded-full ${THEME_DOT[t.id] ?? 'bg-slate-500'}`} />}
@@ -396,7 +396,7 @@ export function WatchSection() {
           </div>
         ) : (
           <>
-            <ul className="divide-y divide-white/[0.04]">
+            <ul className="divide-y divide-line">
               {visible.slice(0, limit).map((item) => (
                 <ItemRow
                   key={item.id}
@@ -419,7 +419,7 @@ export function WatchSection() {
               <button
                 type="button"
                 onClick={() => setLimit((l) => l + PAGE)}
-                className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-sm text-slate-400 transition-colors hover:bg-white/[0.05] hover:text-white"
+                className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-sm text-slate-400 transition-colors hover:bg-surface-2 hover:text-white"
               >
                 <ChevronDown className="h-4 w-4" aria-hidden />Afficher plus ({visible.length - limit})
               </button>
