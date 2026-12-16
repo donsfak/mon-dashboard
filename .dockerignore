@@ -45,3 +45,6 @@ logs
 
 # Test data
 server/fixtures
+
+# Tests: not needed to run the dashboard
+server/**/*.test.js
