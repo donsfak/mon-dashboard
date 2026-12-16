@@ -129,8 +129,13 @@ QBITTORRENT_USERNAME=
 QBITTORRENT_PASSWORD=
 
 # ── Tailscale ──────────────────────────────────────────────
-TAILSCALE_API_KEY=tskey-api-xxxx
-TAILSCALE_TAILNET=your-tailnet
+# OAuth client (recommended, never expires): admin console → Settings → OAuth clients,
+# read-only scope "devices:core". The tailnet defaults to the client's own.
+TAILSCALE_OAUTH_CLIENT_ID=
+TAILSCALE_OAUTH_CLIENT_SECRET=tskey-client-xxxx
+# Or an API key — expires after 90 days at most, then the VPN tile stops
+# TAILSCALE_API_KEY=tskey-api-xxxx
+# TAILSCALE_TAILNET=your-tailnet
 
 # ── Weather (OpenWeatherMap) ───────────────────────────────
 OPENWEATHER_API_KEY=
