@@ -47,19 +47,31 @@ export function ipAllowlist(spec = process.env.ALLOWED_NETWORKS || DEFAULT_NETWO
 // Stored as "scrypt:<salt>:<hash>" in base64url — no "$", which Docker Compose
 // would try to interpolate inside .env values.
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
+const SALT_BYTES = 16;
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 export function hashPassword(password) {
-  const salt = crypto.randomBytes(16);
+  const salt = crypto.randomBytes(SALT_BYTES);
   const hash = crypto.scryptSync(password, salt, SCRYPT.keylen, SCRYPT);
   return `scrypt:${salt.toString('base64url')}:${hash.toString('base64url')}`;
 }
 
+// { salt, hash } of a stored hash, or null when it isn't exactly what hashPassword writes.
+// A damaged value (typo in .env, truncated paste) must never verify: a hash part that decodes
+// to 0 bytes would compare two empty buffers and accept any password.
+export function parsePasswordHash(stored) {
+  const parts = (stored || '').split(':');
+  if (parts.length !== 3 || parts[0] !== 'scrypt' || !BASE64URL.test(parts[1]) || !BASE64URL.test(parts[2])) return null;
+  const salt = Buffer.from(parts[1], 'base64url');
+  const hash = Buffer.from(parts[2], 'base64url');
+  return salt.length === SALT_BYTES && hash.length === SCRYPT.keylen ? { salt, hash } : null;
+}
+
 export function verifyPassword(password, stored) {
-  const [scheme, saltB64, hashB64] = (stored || '').split(':');
-  if (scheme !== 'scrypt' || !saltB64 || !hashB64) return false;
-  const expected = Buffer.from(hashB64, 'base64url');
-  const actual = crypto.scryptSync(String(password), Buffer.from(saltB64, 'base64url'), expected.length, SCRYPT);
-  return crypto.timingSafeEqual(actual, expected);
+  const parsed = parsePasswordHash(stored);
+  if (!parsed) return false;
+  const actual = crypto.scryptSync(String(password), parsed.salt, SCRYPT.keylen, SCRYPT);
+  return crypto.timingSafeEqual(actual, parsed.hash);
 }
 
 // ── Sessions: stateless "<expiry>.<hmac>" cookie ─────────────────────────────
@@ -115,9 +127,13 @@ export function sameOriginOnly(req, res, next) {
 }
 
 export function authRoutes(app) {
-  const passwordHash = process.env.DASHBOARD_PASSWORD_HASH;
-  if (!passwordHash) {
+  // A damaged hash counts as no hash at all: the API stays locked rather than open
+  const configured = process.env.DASHBOARD_PASSWORD_HASH;
+  const passwordHash = parsePasswordHash(configured) ? configured : null;
+  if (!configured) {
     console.error('❌ DASHBOARD_PASSWORD_HASH is not set — run `node scripts/set-password.cjs`. The API stays locked.');
+  } else if (!passwordHash) {
+    console.error('❌ DASHBOARD_PASSWORD_HASH is malformed — run `node scripts/set-password.cjs` again. The API stays locked.');
   }
 
   // 5 failed attempts per 15 min per IP; successful logins don't count

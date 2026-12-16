@@ -82,3 +82,50 @@ test('a forged session cookie is refused', async () => {
   const res = await fetch(`${base}/api/secret`, { headers: { Cookie: `mh_session=${Date.now() + 1e9}.forged` } });
   assert.equal(res.status, 401);
 });
+
+test('a malformed password hash never verifies, whatever the password', async () => {
+  const { hashPassword, verifyPassword, parsePasswordHash } = await import('./security.js');
+  const good = hashPassword(PASSWORD);
+  assert.ok(parsePasswordHash(good));
+  assert.equal(verifyPassword(PASSWORD, good), true);
+  const [scheme, salt, hash] = good.split(':');
+  const damaged = {
+    'hash part with characters outside base64url': `${scheme}:${salt}:!!!!`,   // decoded to 0 bytes: accepted any password before
+    'one-character hash part': `${scheme}:${salt}:A`,                           // same
+    'truncated hash part': `${scheme}:${salt}:${hash.slice(0, 40)}`,
+    'empty hash part': `${scheme}:${salt}:`,
+    'short salt': `${scheme}:${salt.slice(0, 8)}:${hash}`,
+    'extra field': `${good}:x`,
+    'other scheme': `bcrypt:${salt}:${hash}`,
+    'empty': ''
+  };
+  for (const [name, stored] of Object.entries(damaged)) {
+    assert.equal(parsePasswordHash(stored), null, name);
+    assert.equal(verifyPassword('anything', stored), false, name);
+    assert.equal(verifyPassword(PASSWORD, stored), false, name);
+  }
+});
+
+test('with a malformed hash configured, the API stays locked', async () => {
+  const { authRoutes, requireAuth } = await import('./security.js');
+  const saved = process.env.DASHBOARD_PASSWORD_HASH;
+  process.env.DASHBOARD_PASSWORD_HASH = `${saved.split(':').slice(0, 2).join(':')}:!!!!`;
+  const app = express();
+  app.use(express.json());
+  authRoutes(app);
+  app.use(requireAuth);
+  app.get('/api/secret', (_req, res) => res.json({ secret: true }));
+  const locked = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  process.env.DASHBOARD_PASSWORD_HASH = saved;
+  const url = `http://127.0.0.1:${locked.address().port}`;
+  try {
+    const res = await fetch(`${url}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'anything' })
+    });
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get('set-cookie'), null);
+    assert.equal((await fetch(`${url}/api/secret`)).status, 401);
+  } finally {
+    locked.close();
+  }
+});
