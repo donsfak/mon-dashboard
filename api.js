@@ -491,12 +491,15 @@ app.get('/api/jellyfin/image/:itemId', async (req, res) => {
       headers: { Authorization: `MediaBrowser Token="${apiKey}"` },
       signal: AbortSignal.timeout(8000)
     });
+    // An image we don't forward still holds its connection to Jellyfin until read: release it
     if (!response.ok) {
+      response.body?.cancel().catch(() => {});
       return res.status(response.status === 404 ? 404 : 502).end();
     }
     // Served from the dashboard's own origin: only raster images, never HTML or SVG (scriptable)
     const type = (response.headers.get('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
     if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(type)) {
+      response.body?.cancel().catch(() => {});
       return res.status(502).end();
     }
     const buffer = Buffer.from(await response.arrayBuffer());
