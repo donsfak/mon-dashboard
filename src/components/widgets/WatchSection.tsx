@@ -4,7 +4,7 @@ import {
   Package, RefreshCw, Rss, Sparkles, Star
 } from 'lucide-react';
 import { useDashboard } from '../../data/context';
-import { API_BASE } from '../../lib/api';
+import { API_BASE, UNAUTHORIZED_EVENT } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useNow } from '../../lib/hooks';
 import { OBSIDIAN_FOLDER, OBSIDIAN_GENERAL_FOLDER, OBSIDIAN_MOC, OBSIDIAN_VAULT, THEME_DOT } from '../../config/watch';
@@ -298,16 +298,38 @@ export function WatchSection() {
     return theme ? themeLabel(theme) : OBSIDIAN_GENERAL_FOLDER;
   };
 
+  // The page shows a change at once, then sends it. If the server didn't record it (offline,
+  // restarting, error), the change is undone, so the page shows what is saved, not what was
+  // hoped for — else an item "saved for later" vanished after a reload. An expired session
+  // goes back to the login screen.
+  const forget = (ids: string[]) => (o: Record<string, boolean>) => {
+    const next = { ...o };
+    for (const id of ids) delete next[id];
+    return next;
+  };
+  const send = async (request: () => Promise<Response>, undo: () => void) => {
+    try {
+      const res = await request();
+      if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+      if (!res.ok) undo();
+    } catch {
+      undo();
+    }
+    void watch.refresh();
+  };
+
   const markRead = (ids: string[], value = true) => {
     setReadOverride((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, value])) }));
-    const req = value ? post('/watch/read', 'POST', { ids }) : post(`/watch/read/${ids[0]}`, 'DELETE');
-    void req.then(() => watch.refresh());
+    void send(
+      () => (value ? post('/watch/read', 'POST', { ids }) : post(`/watch/read/${ids[0]}`, 'DELETE')),
+      () => setReadOverride(forget(ids))
+    );
   };
   const toggleSaved = (item: WatchItem) => {
     const next = !isSaved(item.id);
     setSavedOverride((o) => ({ ...o, [item.id]: next }));
     if (next) void loadSummary(item.id, { prefetch: true });
-    void post(`/watch/saved/${item.id}`, next ? 'POST' : 'DELETE').then(() => watch.refresh());
+    void send(() => post(`/watch/saved/${item.id}`, next ? 'POST' : 'DELETE'), () => setSavedOverride(forget([item.id])));
   };
 
   // AI summaries for Obsidian (~20 s on the local model), kept for the session
