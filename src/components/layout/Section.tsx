@@ -1,4 +1,5 @@
-import { motion } from 'framer-motion';
+import { motion, useInView } from 'framer-motion';
+import { useRef } from 'react';
 import type { ReactNode } from 'react';
 import { stagger, fadeUp } from '../ui/motion';
 
@@ -9,14 +10,20 @@ export function Section({ id, eyebrow, title, aside, children }: {
   aside?: ReactNode;
   children: ReactNode;
 }) {
+  // Revealed once, when it first scrolls into view. The state goes through `animate`, not
+  // `whileInView`: a gesture only reaches the children present when it fires, so a tile or list
+  // item mounted later (data that arrives, a tab switched to) stayed at opacity 0 — the old
+  // "Ma stack" bug. Through `animate`, a late child inherits "show" and fades in like the others.
+  const ref = useRef<HTMLElement>(null);
+  const inView = useInView(ref, { once: true, amount: 0.05 });
   return (
     <motion.section
+      ref={ref}
       id={id}
       aria-labelledby={`${id}-title`}
       variants={stagger}
       initial="hidden"
-      whileInView="show"
-      viewport={{ once: true, amount: 0.05 }}
+      animate={inView ? 'show' : 'hidden'}
     >
       <motion.header variants={fadeUp} className="mb-6 flex items-end gap-4">
         <div className="shrink-0">
