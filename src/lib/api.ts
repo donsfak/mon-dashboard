@@ -14,6 +14,9 @@ export const stateFromStatus = (status: number): FetchState => status === 400 ? 
 export const resolveApiUrl = (path: string | null) =>
   path?.startsWith('/api/') ? `${API_BASE}${path.slice(4)}` : path;
 
+// A bit over the server's own 30 s request timeout: a hung request can't stay pending forever
+const REQUEST_TIMEOUT_MS = 35_000;
+
 type PollingOptions<T> = {
   delay?: number;                   // stagger the first request so startup isn't one burst
   transform?: (raw: unknown) => T;  // must be stable (module-level) — it's an effect dependency
@@ -29,17 +32,25 @@ export type Polled<T> = {
 /**
  * Polls an API path. Skips ticks while the tab is hidden and catches up as soon
  * as it becomes visible again, so a forgotten tab doesn't hammer the backend.
+ * A tick also waits while a request is still running (an upstream can be slower than the
+ * interval). refresh() always sends one — callers use it to see what they just changed — and
+ * only the latest request's answer is kept, so a slow older one can't overwrite it.
  */
 export function usePolling<T>(path: string, intervalMs: number, { delay = 0, transform }: PollingOptions<T> = {}): Polled<T> {
   const [data, setData] = useState<T | null>(null);
   const [state, setState] = useState<FetchState>('loading');
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const mounted = useRef(true);
+  const latest = useRef(0);    // number of the last request sent
+  const pending = useRef(0);   // requests still running
 
   const refresh = useCallback(async () => {
+    const mine = ++latest.current;
+    pending.current++;
+    const current = () => mounted.current && mine === latest.current;
     try {
-      const res = await fetch(`${API_BASE}${path}`);
-      if (!mounted.current) return;
+      const res = await fetch(`${API_BASE}${path}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      if (!current()) return;
       if (res.status === 401) {
         window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
         return;
@@ -49,18 +60,20 @@ export function usePolling<T>(path: string, intervalMs: number, { delay = 0, tra
         return;
       }
       const raw: unknown = await res.json();
-      if (!mounted.current) return;
+      if (!current()) return;
       setData(transform ? transform(raw) : raw as T);
       setState('ok');
       setUpdatedAt(new Date());
     } catch {
-      if (mounted.current) setState('error');
+      if (current()) setState('error');
+    } finally {
+      pending.current--;
     }
   }, [path, transform]);
 
   useEffect(() => {
     mounted.current = true;
-    const refreshIfVisible = () => { if (!document.hidden) void refresh(); };
+    const refreshIfVisible = () => { if (!document.hidden && pending.current === 0) void refresh(); };
     const init = setTimeout(refresh, delay);
     const interval = setInterval(refreshIfVisible, intervalMs);
     document.addEventListener('visibilitychange', refreshIfVisible);

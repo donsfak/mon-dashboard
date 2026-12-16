@@ -57,6 +57,9 @@ const get = async (url, headers = {}) => {
 };
 const getJson = async (url, headers) => (await get(url, headers)).json();
 
+// Links shown on the page and fetched for summaries: web pages only (no javascript:, data:…)
+export const isWebUrl = (url) => /^https?:\/\/[^\s]/i.test(String(url || ''));
+
 // RSS 2.0, Atom and RDF → { title, url, date, summary }
 const parseFeed = (body) => {
   const doc = xml.parse(body);
@@ -71,7 +74,7 @@ const parseFeed = (body) => {
       date: text(e.pubDate || e.published || e.updated || e['dc:date']),
       summary: text(e.description || e.summary || e.content || e['content:encoded'])
     };
-  }).filter((e) => e.title && /^https?:\/\//.test(e.url));
+  }).filter((e) => e.title && isWebUrl(e.url));
 };
 
 // ── Sources ──────────────────────────────────────────────────────────────────
@@ -102,7 +105,8 @@ const hackerNews = {
     return d.hits.filter((h) => h.title).map((h) => {
       const discussion = `https://news.ycombinator.com/item?id=${h.objectID}`;
       return item({
-        url: h.url || discussion,
+        // Ask/Show HN posts have no link; a link that isn't a web page falls back to the thread
+        url: isWebUrl(h.url) ? h.url : discussion,
         title: h.title,
         source: 'Hacker News',
         sourceId: 'hn',
@@ -218,7 +222,8 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     refreshing = (async () => {
       await Promise.allSettled(SOURCES.filter((s) => isStale(cache.get(s.id), force ? Math.min(s.ttl, FORCED_MIN_AGE) : s.ttl)).map(async (s) => {
         try {
-          cache.set(s.id, { items: await s.fetch(), ok: true, fetchedAt: Date.now() });
+          // Every source goes through the same check, whatever its API returns
+          cache.set(s.id, { items: (await s.fetch()).filter((i) => isWebUrl(i.url)), ok: true, fetchedAt: Date.now() });
         } catch (err) {
           const prev = cache.get(s.id);
           cache.set(s.id, { items: prev?.items ?? [], ok: false, fetchedAt: prev?.fetchedAt ?? 0, triedAt: Date.now(), error: err.message });

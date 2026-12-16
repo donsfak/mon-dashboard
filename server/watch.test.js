@@ -7,7 +7,7 @@ import { mkdtemp, readFile, readdir, writeFile } from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import express from 'express';
-import { watchRoutes } from './watch.js';
+import { isWebUrl, watchRoutes } from './watch.js';
 
 const ids = (n) => Array.from({ length: n }, (_, i) => i.toString(16).padStart(16, '0'));
 
@@ -197,4 +197,11 @@ test('summary priority: prefetch waits its turn, a click goes first and promotes
   } finally {
     server.close();
   }
+});
+
+test('only web pages are kept as item links', () => {
+  for (const url of ['https://example.com/a', 'http://example.com', 'HTTPS://Example.com/x']) assert.equal(isWebUrl(url), true, url);
+  // A feed or an API could send these: shown as links and fetched for summaries otherwise
+  for (const url of ['javascript:alert(1)', 'JavaScript:alert(1)', 'data:text/html,<script>', 'file:///etc/passwd',
+    'ftp://example.com', '//example.com', 'https:// spaced', '', null, undefined]) assert.equal(isWebUrl(url), false, String(url));
 });
