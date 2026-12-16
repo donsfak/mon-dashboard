@@ -3,6 +3,7 @@ import { useDashboard } from '../../data/context';
 import { useInternetSpeed } from '../../data/useInternetSpeed';
 import { latencyTone, timeAgo } from '../../lib/format';
 import type { Tone } from '../../lib/format';
+import { IconButton } from '../ui/IconButton';
 import { StateMessage } from '../ui/StateMessage';
 import { StatusDot } from '../ui/StatusDot';
 import { Tile, TileHeader } from '../ui/Tile';
@@ -25,14 +26,7 @@ export function NetworkTile({ className = '' }: { className?: string }) {
         accent="orange"
         title="Connexion"
         meta={
-          <button
-            type="button"
-            onClick={() => void ping.refresh()}
-            className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-white/10 hover:text-slate-200"
-            aria-label="Rafraîchir la latence"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-          </button>
+          <IconButton onClick={() => void ping.refresh()} icon={RefreshCw} size="xs" label="Rafraîchir la latence" />
         }
       />
 

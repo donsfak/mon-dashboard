@@ -5,6 +5,7 @@ import { systemData } from '../../config/services';
 import { useAlerts } from '../../data/derive';
 import { useDashboard } from '../../data/context';
 import { useActiveSection } from '../../lib/hooks';
+import { IconButton } from '../ui/IconButton';
 import { StatusDot } from '../ui/StatusDot';
 import { ThemeSwitch } from '../ui/ThemeSwitch';
 import type { Tone } from '../../lib/format';
@@ -64,15 +65,7 @@ function Logo({ compact = false }: { compact?: boolean }) {
 function LogoutButton() {
   const { logout } = useAuth();
   return (
-    <button
-      type="button"
-      onClick={() => void logout()}
-      className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.08] bg-white/[0.04] text-slate-400 transition-colors hover:border-rose-400/40 hover:text-rose-300"
-      aria-label="Se déconnecter"
-      title="Se déconnecter"
-    >
-      <LogOut className="h-4 w-4" aria-hidden />
-    </button>
+    <IconButton onClick={() => void logout()} icon={LogOut} shape="round" tone="danger" label="Se déconnecter" />
   );
 }
 
