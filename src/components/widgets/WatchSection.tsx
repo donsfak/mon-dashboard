@@ -11,6 +11,7 @@ import { OBSIDIAN_FOLDER, OBSIDIAN_GENERAL_FOLDER, OBSIDIAN_MOC, OBSIDIAN_VAULT,
 import type { WatchData, WatchItem, WatchSummary } from '../../types';
 import { IconButton } from '../ui/IconButton';
 import { StackSecurity } from './StackSecurity';
+import { StaleBadge } from '../ui/StaleBadge';
 import { EmptyMessage, StateMessage } from '../ui/StateMessage';
 import { Tile } from '../ui/Tile';
 
@@ -428,6 +429,7 @@ export function WatchSection() {
               Non lus seulement
             </label>
             <div className="flex items-center gap-3 text-xs text-slate-500">
+              <StaleBadge source={watch} />
               <span className="flex items-center gap-1" title={data.sources.filter((s) => !s.ok).map((s) => s.label).join(', ') || undefined}>
                 <Rss className="h-3.5 w-3.5" aria-hidden />{sourcesOk}/{data.sources.length} sources
               </span>

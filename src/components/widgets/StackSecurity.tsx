@@ -2,6 +2,7 @@ import { ExternalLink, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-r
 import { timeAgo } from '../../lib/format';
 import type { Polled } from '../../lib/api';
 import type { StackAdvisory, StackReport, StackSoftware } from '../../types';
+import { StaleBadge } from '../ui/StaleBadge';
 import { EmptyMessage, StateMessage } from '../ui/StateMessage';
 
 const SEVERITY: Record<StackAdvisory['severity'], { label: string; className: string }> = {
@@ -74,6 +75,7 @@ export function StackSecurity({ stack }: { stack: Polled<StackReport> }) {
   return (
     <div className="space-y-4 p-1">
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-sm text-slate-400">
+        <StaleBadge source={stack} />
         <span>{report.software.length} logiciels vérifiés</span>
         {/* "None affected" only when every program could be checked: an outage is not good news */}
         {(affected.length > 0 || failed.length === 0) && (

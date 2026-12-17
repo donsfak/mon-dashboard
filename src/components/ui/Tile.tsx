@@ -2,6 +2,11 @@ import { motion } from 'framer-motion';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { fadeUp } from './motion';
+import { StaleBadge } from './StaleBadge';
+import { isStale } from '../../lib/api';
+import type { FetchState } from '../../lib/api';
+
+type StaleSource = { state: FetchState; data: unknown; updatedAt: Date | null };
 
 const accents = {
   cyan:    'from-cyan-400/20 to-cyan-400/5 text-cyan-300 ring-cyan-400/25',
@@ -32,19 +37,26 @@ export function IconChip({ icon: Icon, accent = 'cyan', size = 'md' }: { icon: L
   );
 }
 
-export function TileHeader({ icon, title, accent = 'cyan', meta }: {
+export function TileHeader({ icon, title, accent = 'cyan', meta, source }: {
   icon: LucideIcon;
   title: string;
   accent?: Accent;
   meta?: ReactNode;
+  source?: StaleSource;   // the tile's data source: its age is shown when it no longer answers
 }) {
+  const stale = source && isStale(source);
   return (
     <div className="mb-5 flex items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-3">
         <IconChip icon={icon} accent={accent} />
         <h3 className="truncate font-display text-[15px] font-semibold tracking-tight text-white">{title}</h3>
       </div>
-      {meta && <div className="flex shrink-0 items-center gap-2 text-xs text-slate-400">{meta}</div>}
+      {(meta || stale) && (
+        <div className="flex shrink-0 items-center gap-2 text-xs text-slate-400">
+          {source && <StaleBadge source={source} />}
+          {meta}
+        </div>
+      )}
     </div>
   );
 }

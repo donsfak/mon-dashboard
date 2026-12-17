@@ -1,5 +1,6 @@
 import { Cloud, CloudLightning, CloudRain, CloudSnow, CloudSun, Droplets, Sun, Thermometer, Wind } from 'lucide-react';
 import { useDashboard } from '../../data/context';
+import { blocking } from '../../lib/api';
 import { StateMessage } from '../ui/StateMessage';
 import { Tile, TileHeader } from '../ui/Tile';
 
@@ -22,8 +23,8 @@ export function WeatherTile({ className = '' }: { className?: string }) {
   return (
     <Tile className={`flex flex-col ${className}`}>
       <div aria-hidden className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-amber-400/15 blur-3xl" />
-      <TileHeader icon={Sun} accent="amber" title={w ? w.city : 'Météo'} meta={w?.country} />
-      {weather.state !== 'ok' || !w ? (
+      <TileHeader icon={Sun} accent="amber" title={w ? w.city : 'Météo'} meta={w?.country} source={weather} />
+      {blocking(weather) || !w ? (
         <StateMessage state={weather.state} service="Météo" compact />
       ) : (
         <>

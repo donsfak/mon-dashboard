@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowUpRight, Box, Boxes, Laptop, Monitor, Network, Search, Server, Smartphone } from 'lucide-react';
 import { systemData } from '../../config/services';
 import { useDashboard } from '../../data/context';
+import { blocking } from '../../lib/api';
 import { dockerStatusFr } from '../../lib/format';
 import type { Tone } from '../../lib/format';
 import type { SvcStatus } from '../../types';
@@ -75,9 +76,10 @@ export function DockerTile({ className = '' }: { className?: string }) {
         icon={Boxes}
         accent="cyan"
         title="Conteneurs Docker"
-        meta={docker.state === 'ok' && <span className="rounded-full bg-surface-2 px-2.5 py-0.5 tabular-nums">{running}/{containers.length} actifs</span>}
+        meta={!blocking(docker) && <span className="rounded-full bg-surface-2 px-2.5 py-0.5 tabular-nums">{running}/{containers.length} actifs</span>}
+        source={docker}
       />
-      {docker.state !== 'ok' ? (
+      {blocking(docker) ? (
         <StateMessage state={docker.state} service="Docker" />
       ) : (
         <>
@@ -195,8 +197,9 @@ export function PlatformTile({ className = '' }: { className?: string }) {
 
   return (
     <Tile className={className}>
-      <TileHeader icon={Server} accent="emerald" title="Plateforme" />
-      {status.state === 'error' || status.state === 'unconfigured' ? (
+      <TileHeader icon={Server} accent="emerald" title="Plateforme" source={status} />
+      {/* While loading, the rows show their own placeholders */}
+      {status.state !== 'loading' && blocking(status) ? (
         <StateMessage state={status.state} service="État système" compact />
       ) : (
         <ul className="divide-y divide-line">
@@ -244,9 +247,10 @@ export function TailscaleTile({ className = '' }: { className?: string }) {
         icon={Network}
         accent="violet"
         title="Réseau Tailscale"
-        meta={tailscale.state === 'ok' ? <span className="tabular-nums">{online}/{devices.length} en ligne</span> : undefined}
+        meta={!blocking(tailscale) ? <span className="tabular-nums">{online}/{devices.length} en ligne</span> : undefined}
+        source={tailscale}
       />
-      {tailscale.state !== 'ok' ? (
+      {blocking(tailscale) ? (
         <StateMessage state={tailscale.state} service="Tailscale" />
       ) : devices.length === 0 ? (
         <EmptyMessage>Aucun appareil</EmptyMessage>

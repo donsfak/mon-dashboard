@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Disc3, ExternalLink, ListMusic, Pause, Play, SkipBack, SkipForward, Speaker } from 'lucide-react';
 import { useDashboard } from '../../data/context';
-import { API_BASE } from '../../lib/api';
+import { API_BASE, blocking, isStale } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useNow } from '../../lib/hooks';
 import type { SpotifyTrack } from '../../types';
 import { IconButton } from '../ui/IconButton';
+import { StaleBadge } from '../ui/StaleBadge';
 import { EmptyMessage, StateMessage } from '../ui/StateMessage';
 import { LogoChip } from '../ui/AppLogo';
 import { Tile, TileHeader } from '../ui/Tile';
@@ -41,8 +42,9 @@ export function NowPlayingTile({ className = '' }: { className?: string }) {
   // Nothing active on any device: show the last track played instead
   const live = Boolean(s?.track);
   const track = s?.track ?? s?.recent[0] ?? null;
-  // Advance the bar between two polls while music is playing
-  const elapsed = s?.isPlaying && spotify.updatedAt ? now.getTime() - spotify.updatedAt.getTime() : 0;
+  // Advance the bar between two polls while music is playing — not when Spotify stopped answering:
+  // the track may have ended long ago
+  const elapsed = s?.isPlaying && !isStale(spotify) && spotify.updatedAt ? now.getTime() - spotify.updatedAt.getTime() : 0;
   const progress = Math.min(track?.durationMs ?? 0, (s?.progressMs ?? 0) + elapsed);
   const percent = track?.durationMs ? (progress / track.durationMs) * 100 : 0;
 
@@ -67,7 +69,7 @@ export function NowPlayingTile({ className = '' }: { className?: string }) {
 
   const button = 'grid place-items-center rounded-full transition-colors disabled:opacity-40';
   // Full-size cover for the background: the 300 px one looks soft once stretched over the tile
-  const cover = spotify.state === 'ok' ? track?.imageLarge ?? track?.image ?? null : null;
+  const cover = !blocking(spotify) ? track?.imageLarge ?? track?.image ?? null : null;
 
   return (
     // Over the cover the dark palette is kept whatever the theme, so text stays readable
@@ -88,12 +90,15 @@ export function NowPlayingTile({ className = '' }: { className?: string }) {
           <LogoChip src="/icons/spotify.svg" size="md" />
           <h3 className="text-base font-semibold text-white">Spotify</h3>
         </div>
-        {s?.device && (
-          <span className="flex items-center gap-1.5 text-xs text-slate-300"><Speaker className="h-3.5 w-3.5" aria-hidden />{s.device.name}</span>
-        )}
+        <div className="flex items-center gap-2">
+          <StaleBadge source={spotify} />
+          {s?.device && (
+            <span className="flex items-center gap-1.5 text-xs text-slate-300"><Speaker className="h-3.5 w-3.5" aria-hidden />{s.device.name}</span>
+          )}
+        </div>
       </div>
 
-      {spotify.state !== 'ok' || !s ? (
+      {blocking(spotify) || !s ? (
         <div className="relative space-y-2">
           <StateMessage state={spotify.state} service="Spotify" />
           {spotify.state === 'unconfigured' && (
@@ -162,8 +167,8 @@ export function RecentTracksTile({ className = '' }: { className?: string }) {
 
   return (
     <Tile className={`flex flex-col ${className}`}>
-      <TileHeader icon={ListMusic} accent="violet" title="Écoutes récentes" />
-      {spotify.state !== 'ok' ? (
+      <TileHeader icon={ListMusic} accent="violet" title="Écoutes récentes" source={spotify} />
+      {blocking(spotify) ? (
         <StateMessage state={spotify.state} service="Spotify" compact />
       ) : recent.length === 0 ? (
         <EmptyMessage>Aucune écoute récente</EmptyMessage>

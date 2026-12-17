@@ -1,5 +1,6 @@
 import { Mail } from 'lucide-react';
 import { useDashboard } from '../../data/context';
+import { blocking } from '../../lib/api';
 import { EmptyMessage, StateMessage } from '../ui/StateMessage';
 import { Tile, TileHeader } from '../ui/Tile';
 
@@ -11,8 +12,8 @@ export function InboxTile({ className = '' }: { className?: string }) {
 
   return (
     <Tile className={`flex flex-col ${className}`}>
-      <TileHeader icon={Mail} accent="rose" title="Boîtes mail" />
-      {gmail.state !== 'ok' ? (
+      <TileHeader icon={Mail} accent="rose" title="Boîtes mail" source={gmail} />
+      {blocking(gmail) ? (
         <StateMessage state={gmail.state} service="Gmail" compact />
       ) : inboxes.length === 0 ? (
         <EmptyMessage>Aucun compte Gmail</EmptyMessage>
