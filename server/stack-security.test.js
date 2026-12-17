@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { affects, assess, compareVersions, concerns, createStackSecurity, inventory, parseRange, parseVersion } from './stack-security.js';
+import { affects, assess, compareVersions, concerns, createStackSecurity, inventory, parseRange, parseVersion, softwareMentioned } from './stack-security.js';
 
 const v = (s) => parseVersion(s);
 const cmp = (a, b) => Math.sign(compareVersions(v(a), v(b)));
@@ -181,4 +181,79 @@ test('a project never fetched and unreachable is reported as an error, not as fi
   } finally {
     console.warn = quiet;
   }
+});
+
+test('versions asked to the program itself when the image has none, kept 10 min, retried 2 min after a failure', async () => {
+  let clock = Date.parse('2026-12-17T08:00:00Z');
+  let asked = 0;
+  let answer = async () => '2.7.3';
+  const stack = createStackSecurity({
+    listContainers: async () => [
+      container('fallenbagel/jellyseerr:latest', null, 'jellyseerr'),
+      container('ghcr.io/flaresolverr/flaresolverr:latest', 'v3.5.2', 'flaresolverr')
+    ],
+    versionProbes: {
+      'fallenbagel/jellyseerr': () => { asked++; return answer(); },
+      'FlareSolverr/FlareSolverr': () => { throw new Error('never asked: the label gives the version'); }
+    },
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => [] }),
+    now: () => clock
+  });
+  const versionOf = async (name) => (await stack.get()).software.find((s) => s.container === name).version;
+  const quiet = console.warn; console.warn = () => {};
+  try {
+    assert.equal(await versionOf('jellyseerr'), '2.7.3');
+    assert.equal(await versionOf('flaresolverr'), 'v3.5.2');
+    assert.equal(asked, 1);                                            // kept: the alert checks run every minute
+
+    clock += 11 * 60 * 1000;                                           // 11 min later Jellyseerr is down
+    answer = async () => { throw new Error('fetch failed'); };
+    assert.equal(await versionOf('jellyseerr'), null);
+    assert.equal(asked, 2);
+    clock += 60 * 1000;
+    await stack.get();
+    assert.equal(asked, 2);                                            // not hammered
+    clock += 2 * 60 * 1000;                                            // asked again after 2 min
+    answer = async () => 'not a version';
+    assert.equal(await versionOf('jellyseerr'), null);                 // an odd answer is no version
+    assert.equal(asked, 3);
+    clock += 2 * 60 * 1000;
+    answer = async () => '2.7.4';
+    assert.equal(await versionOf('jellyseerr'), '2.7.4');
+  } finally {
+    console.warn = quiet;
+  }
+});
+
+test('Veille: news items naming an installed program, whole words, nothing for programs not installed', () => {
+  const installed = new Set(['jellyfin/jellyfin', 'qbittorrent/qBittorrent', 'rogerfar/rdt-client', 'gtsteffaniak/filebrowser', 'fallenbagel/jellyseerr', 'ollama/ollama']);
+  const cases = [
+    ['Jellyfin 10.11 released with a new player', ['Jellyfin']],
+    ['Critical flaw in qBittorrent WebUI', ['qBittorrent']],
+    ['someone/ollama-webui: a chat UI for local models', ['Ollama']],                 // a repository name
+    ['RDT-Client adds Torbox support', ['RDT Client']],
+    ['Seerr 3.0: Jellyseerr and Overseerr merge', ['Jellyseerr']],
+    ['FileBrowser Quantum 2.2 beta', ['FileBrowser Quantum']],                        // the installed one only
+    ['Jellyfin vs Plex vs Emby, and qbittorrent settings', ['Jellyfin', 'qBittorrent']],
+    ['Building a file browser in Rust', []],                                          // the common phrase
+    ['Jellyfinish line for the marathon', []],                                        // not a whole word
+    ['Sonarr v5 is out', []],                                                         // not installed here
+    ['AdGuard Home 0.108 released', []]                                               // removed from this server
+  ];
+  for (const [text, expected] of cases) assert.deepEqual(softwareMentioned(text, installed), expected, text);
+  assert.deepEqual(softwareMentioned(null, installed), []);
+});
+
+test('Veille matcher: the installed programs read at most once a minute', async () => {
+  let clock = 0;
+  let reads = 0;
+  let images = [container('jellyfin/jellyfin:12.1', null, 'jellyfin')];
+  const stack = createStackSecurity({ listContainers: async () => { reads++; return images; }, now: () => clock });
+  assert.deepEqual((await stack.matcher())('Jellyfin 12.2 is out'), ['Jellyfin']);
+  images = [...images, container('ollama/ollama:0.40.22', null, 'ollama')];
+  assert.deepEqual((await stack.matcher())('Ollama 0.41'), []);                     // same minute: cached list
+  assert.equal(reads, 1);
+  clock += 60 * 1000;
+  assert.deepEqual((await stack.matcher())('Ollama 0.41'), ['Ollama']);
+  assert.equal(reads, 2);
 });

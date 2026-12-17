@@ -205,3 +205,36 @@ test('only web pages are kept as item links', () => {
   for (const url of ['javascript:alert(1)', 'JavaScript:alert(1)', 'data:text/html,<script>', 'file:///etc/passwd',
     'ftp://example.com', '//example.com', 'https:// spaced', '', null, undefined]) assert.equal(isWebUrl(url), false, String(url));
 });
+
+test('items naming an installed program are tagged; without Docker the Veille still answers, untagged', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'watch-'));
+  const fake = (id, title, excerpt) => ({ id, url: `https://example.com/${id}`, title, excerpt, source: 'Test', sourceId: 'test', kind: 'article', themes: [], featured: true, publishedAt: '2026-12-17T08:00:00.000Z' });
+  const sources = [{ id: 'test', label: 'Test', ttl: 60 * 60 * 1000, fetch: async () => [
+    fake('a000000000000001', 'Jellyfin 12.2 is out', ''),
+    fake('a000000000000002', 'A new database', 'Faster than the rest')
+  ] }];
+  await writeFile(path.join(dir, 'watch-state.json'), JSON.stringify({ read: {}, saved: [fake('b000000000000001', 'Saved one', 'Ollama tips')] }));
+  let docker = true;
+  const matchSoftware = async () => {
+    if (!docker) throw new Error('Docker unreachable');
+    return (text) => ['Jellyfin', 'Ollama'].filter((n) => text.toLowerCase().includes(n.toLowerCase()));
+  };
+  const app = express();
+  app.use(express.json());
+  watchRoutes(app, { dataDir: dir, sources, matchSoftware });
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const get = async () => (await fetch(`http://127.0.0.1:${server.address().port}/api/watch`)).json();
+  const quiet = console.warn; console.warn = () => {};
+  try {
+    const data = await get();
+    assert.deepEqual(data.items.map((i) => [i.title, i.concerns]), [['Jellyfin 12.2 is out', ['Jellyfin']], ['A new database', undefined]]);
+    assert.deepEqual(data.saved[0].concerns, ['Ollama']);                 // excerpt counts, saved items too
+    docker = false;
+    const without = await get();
+    assert.equal(without.items.length, 2);
+    assert.ok(without.items.every((i) => !i.concerns));
+  } finally {
+    console.warn = quiet;
+    server.close();
+  }
+});

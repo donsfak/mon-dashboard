@@ -9,26 +9,29 @@ const RECENT_DAYS = 365;                   // older advisories are not shown
 
 // Images whose source label points to a packaging repo (linuxserver, jellyfin-packaging…) or
 // that carry none: the project's own repo, where its advisories are published
+// keywords: how news items name the program (Veille), whole words only
 const CATALOG = [
-  { image: /(^|\/)jellyfin\/jellyfin(:|$)/, repo: 'jellyfin/jellyfin', name: 'Jellyfin' },
-  { image: /linuxserver\/sonarr(:|$)/, repo: 'Sonarr/Sonarr', name: 'Sonarr' },
-  { image: /linuxserver\/radarr(:|$)/, repo: 'Radarr/Radarr', name: 'Radarr' },
-  { image: /linuxserver\/prowlarr(:|$)/, repo: 'Prowlarr/Prowlarr', name: 'Prowlarr' },
-  { image: /linuxserver\/bazarr(:|$)/, repo: 'morpheus65535/bazarr', name: 'Bazarr' },
-  { image: /linuxserver\/qbittorrent(:|$)/, repo: 'qbittorrent/qBittorrent', name: 'qBittorrent' },
-  { image: /linuxserver\/heimdall(:|$)/, repo: 'linuxserver/Heimdall', name: 'Heimdall' },
-  { image: /(^|\/)fallenbagel\/jellyseerr(:|$)/, repo: 'fallenbagel/jellyseerr', name: 'Jellyseerr' },
-  { image: /(^|\/)adguard\/adguardhome(:|$)/, repo: 'AdguardTeam/AdGuardHome', name: 'AdGuard Home' },
-  { image: /(^|\/)filebrowser\/filebrowser(:|$)/, repo: 'filebrowser/filebrowser', name: 'File Browser' },
-  { image: /(^|\/)(gtsteffaniak|gtstef)\/filebrowser(:|$)/, repo: 'gtsteffaniak/filebrowser', name: 'FileBrowser Quantum' },
-  { image: /flaresolverr\/flaresolverr(:|$)/, repo: 'FlareSolverr/FlareSolverr', name: 'FlareSolverr' },
-  { image: /autobrr\/autobrr(:|$)/, repo: 'autobrr/autobrr', name: 'autobrr' },
-  { image: /maintainerr\/maintainerr(:|$)/, repo: 'Maintainerr/Maintainerr', name: 'Maintainerr' },
-  { image: /(^|\/)rogerfar\/rdtclient(:|$)/, repo: 'rogerfar/rdt-client', name: 'RDT Client' },
-  { image: /(^|\/)portainer\/portainer-ce(:|$)/, repo: 'portainer/portainer', name: 'Portainer' },
-  { image: /(^|\/)ollama\/ollama(:|$)/, repo: 'ollama/ollama', name: 'Ollama' },
-  { image: /(^|\/)binwiederhier\/ntfy(:|$)/, repo: 'binwiederhier/ntfy', name: 'ntfy' },
-  { image: /(^|\/)tecnativa\/docker-socket-proxy(:|$)/, repo: 'Tecnativa/docker-socket-proxy', name: 'Docker socket proxy' }
+  { image: /(^|\/)jellyfin\/jellyfin(:|$)/, repo: 'jellyfin/jellyfin', name: 'Jellyfin', keywords: /\bjellyfin\b/i },
+  { image: /linuxserver\/sonarr(:|$)/, repo: 'Sonarr/Sonarr', name: 'Sonarr', keywords: /\bsonarr\b/i },
+  { image: /linuxserver\/radarr(:|$)/, repo: 'Radarr/Radarr', name: 'Radarr', keywords: /\bradarr\b/i },
+  { image: /linuxserver\/prowlarr(:|$)/, repo: 'Prowlarr/Prowlarr', name: 'Prowlarr', keywords: /\bprowlarr\b/i },
+  { image: /linuxserver\/bazarr(:|$)/, repo: 'morpheus65535/bazarr', name: 'Bazarr', keywords: /\bbazarr\b/i },
+  { image: /linuxserver\/qbittorrent(:|$)/, repo: 'qbittorrent/qBittorrent', name: 'qBittorrent', keywords: /\bqbittorrent\b/i },
+  { image: /linuxserver\/heimdall(:|$)/, repo: 'linuxserver/Heimdall', name: 'Heimdall', keywords: /\bheimdall\b/i },
+  // Jellyseerr and Overseerr merged into Seerr (2026)
+  { image: /(^|\/)fallenbagel\/jellyseerr(:|$)/, repo: 'fallenbagel/jellyseerr', name: 'Jellyseerr', keywords: /\b(?:jellyseerr|seerr)\b/i },
+  { image: /(^|\/)adguard\/adguardhome(:|$)/, repo: 'AdguardTeam/AdGuardHome', name: 'AdGuard Home', keywords: /\badguard ?home\b/i },
+  // "a file browser" is a common phrase: only the project's own spelling
+  { image: /(^|\/)filebrowser\/filebrowser(:|$)/, repo: 'filebrowser/filebrowser', name: 'File Browser', keywords: /\bfilebrowser\b/i },
+  { image: /(^|\/)(gtsteffaniak|gtstef)\/filebrowser(:|$)/, repo: 'gtsteffaniak/filebrowser', name: 'FileBrowser Quantum', keywords: /\bfilebrowser\b/i },
+  { image: /flaresolverr\/flaresolverr(:|$)/, repo: 'FlareSolverr/FlareSolverr', name: 'FlareSolverr', keywords: /\bflaresolverr\b/i },
+  { image: /autobrr\/autobrr(:|$)/, repo: 'autobrr/autobrr', name: 'autobrr', keywords: /\bautobrr\b/i },
+  { image: /maintainerr\/maintainerr(:|$)/, repo: 'Maintainerr/Maintainerr', name: 'Maintainerr', keywords: /\bmaintainerr\b/i },
+  { image: /(^|\/)rogerfar\/rdtclient(:|$)/, repo: 'rogerfar/rdt-client', name: 'RDT Client', keywords: /\brdt[- ]?client\b/i },
+  { image: /(^|\/)portainer\/portainer-ce(:|$)/, repo: 'portainer/portainer', name: 'Portainer', keywords: /\bportainer\b/i },
+  { image: /(^|\/)ollama\/ollama(:|$)/, repo: 'ollama/ollama', name: 'Ollama', keywords: /\bollama\b/i },
+  { image: /(^|\/)binwiederhier\/ntfy(:|$)/, repo: 'binwiederhier/ntfy', name: 'ntfy', keywords: /\bntfy\b/i },
+  { image: /(^|\/)tecnativa\/docker-socket-proxy(:|$)/, repo: 'Tecnativa/docker-socket-proxy', name: 'Docker socket proxy', keywords: /\bdocker[- ]socket[- ]proxy\b/i }
 ];
 
 // ── Versions ─────────────────────────────────────────────────────────────────
@@ -130,6 +133,12 @@ export function inventory(containers) {
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+// Veille: the installed programs a news item names (title, excerpt, repository name…)
+export function softwareMentioned(text, repos) {
+  const s = String(text ?? '');
+  return [...new Set(CATALOG.filter((e) => repos.has(e.repo) && e.keywords.test(s)).map((e) => e.name))];
+}
+
 // ── Advisories ───────────────────────────────────────────────────────────────
 
 const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };
@@ -168,9 +177,38 @@ export function assess(software, advisories, now = Date.now()) {
 // the alert monitor's checks every minute never hammer GitHub.
 const RETRY_AFTER_FAILURE_MS = 30 * 60 * 1000;
 
-export function createStackSecurity({ listContainers, fetchImpl = fetch, now = Date.now }) {
+// Images without a version (no pinned tag, no label: Jellyseerr, Portainer) are asked
+// through their own API. A version is kept 10 min; after a failure, asked again in 2 min.
+const PROBE_TTL_MS = 10 * 60 * 1000;
+const PROBE_RETRY_MS = 2 * 60 * 1000;
+// The Veille tags its items every 45 s: the installed programs are read at most once a minute
+const INSTALLED_TTL_MS = 60 * 1000;
+
+export function createStackSecurity({ listContainers, versionProbes = {}, fetchImpl = fetch, now = Date.now }) {
   const cache = new Map();     // repo → { advisories, fetchedAt, failedAt }
   const pending = new Map();   // repo → request in flight, shared by concurrent calls
+  const probed = new Map();    // repo → { version, at }
+  let repos = null;            // installed repos for matcher(): { set, at }
+
+  const probeVersion = async (repo) => {
+    const entry = probed.get(repo);
+    if (entry && now() - entry.at < (entry.version ? PROBE_TTL_MS : PROBE_RETRY_MS)) return entry.version;
+    let version = null;
+    try {
+      const v = await versionProbes[repo]();
+      version = parseVersion(v) ? String(v) : null;
+      if (!version) console.warn(`⚠️  Me concerne : version de ${repo} illisible (${JSON.stringify(v)})`);
+    } catch (err) {
+      console.warn(`⚠️  Me concerne : version de ${repo} — ${err.message}`);
+    }
+    probed.set(repo, { version, at: now() });
+    return version;
+  };
+
+  const installed = async () => {
+    const software = inventory(await listContainers());
+    return Promise.all(software.map(async (s) => (s.version || !versionProbes[s.repo] ? s : { ...s, version: await probeVersion(s.repo) })));
+  };
 
   const headers = () => ({
     Accept: 'application/vnd.github+json',
@@ -204,7 +242,7 @@ export function createStackSecurity({ listContainers, fetchImpl = fetch, now = D
 
   return {
     async get() {
-      const software = inventory(await listContainers());
+      const software = await installed();
       const results = await Promise.all(software.map(async (s) => {
         const entry = await advisoriesOf(s.repo);
         if (!entry?.advisories) return { ...s, status: 'error', worst: null, advisories: [] };
@@ -213,6 +251,15 @@ export function createStackSecurity({ listContainers, fetchImpl = fetch, now = D
       }));
       const fetched = [...cache.values()].map((e) => e.fetchedAt).filter(Boolean);
       return { checkedAt: fetched.length ? new Date(Math.min(...fetched)).toISOString() : null, software: results };
+    },
+
+    // For the Veille: text → names of the installed programs it mentions
+    async matcher() {
+      if (!repos || now() - repos.at >= INSTALLED_TTL_MS) {
+        repos = { set: new Set(inventory(await listContainers()).map((s) => s.repo)), at: now() };
+      }
+      const { set } = repos;
+      return (text) => softwareMentioned(text, set);
     }
   };
 }

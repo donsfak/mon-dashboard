@@ -170,7 +170,9 @@ const SOURCES = [hackerNews, githubTrending, hfPapers, ...FEEDS.map(feedSource)]
 
 // ── State ────────────────────────────────────────────────────────────────────
 
-export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled, promoteAi = promoteSummary }) {
+// matchSoftware: () => Promise<(text) => names>, the installed programs a text names ("Me concerne").
+// sources: the feeds (tests pass their own, so nothing fetches the network)
+export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled, promoteAi = promoteSummary, matchSoftware = async () => () => [], sources = SOURCES }) {
   const stateFile = path.join(dataDir, 'watch-state.json');
   const cache = new Map();                  // source id → { items, ok, fetchedAt, triedAt, error }
   // read: id → timestamp
@@ -220,7 +222,7 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     if (refreshing) return refreshing.catch(() => {}).then(() => refresh({ force }));
     refreshingForced = force;
     refreshing = (async () => {
-      await Promise.allSettled(SOURCES.filter((s) => isStale(cache.get(s.id), force ? Math.min(s.ttl, FORCED_MIN_AGE) : s.ttl)).map(async (s) => {
+      await Promise.allSettled(sources.filter((s) => isStale(cache.get(s.id), force ? Math.min(s.ttl, FORCED_MIN_AGE) : s.ttl)).map(async (s) => {
         try {
           // Every source goes through the same check, whatever its API returns
           cache.set(s.id, { items: (await s.fetch()).filter((i) => isWebUrl(i.url)), ok: true, fetchedAt: Date.now() });
@@ -242,7 +244,7 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
 
   const snapshot = () => {
     const byId = new Map();
-    for (const s of SOURCES) for (const it of cache.get(s.id)?.items ?? []) if (!byId.has(it.id)) byId.set(it.id, it);
+    for (const s of sources) for (const it of cache.get(s.id)?.items ?? []) if (!byId.has(it.id)) byId.set(it.id, it);
     const all = [...byId.values()].sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || ''));
 
     // Every featured item ("À la une"), then per theme: a few from each source so
@@ -262,15 +264,30 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     return all.filter((i) => keep.has(i.id));
   };
 
-  const sendWatch = (res) => {
-    const items = snapshot();
-    const visible = new Set([...items.map((i) => i.id), ...store.saved.map((i) => i.id)]);
+  // Items naming a program installed here get concerns: [names]. Docker unreachable: no tags
+  const tagConcerns = async (lists) => {
+    let match;
+    try {
+      match = await matchSoftware();
+    } catch (err) {
+      console.warn(`⚠️  Veille: logiciels installés indisponibles — ${err.message}`);
+      return lists;
+    }
+    return lists.map((items) => items.map((i) => {
+      const names = match(`${i.title} ${i.excerpt ?? ''}`);
+      return names.length ? { ...i, concerns: names } : i;
+    }));
+  };
+
+  const sendWatch = async (res) => {
+    const [items, saved] = await tagConcerns([snapshot(), store.saved]);
+    const visible = new Set([...items.map((i) => i.id), ...saved.map((i) => i.id)]);
     res.json({
       themes: THEMES,
       items,
       read: Object.keys(store.read).filter((id) => visible.has(id)),
-      saved: store.saved,
-      sources: SOURCES.map((s) => {
+      saved,
+      sources: sources.map((s) => {
         const c = cache.get(s.id);
         return { id: s.id, label: s.label, ok: Boolean(c?.ok), fetchedAt: c?.fetchedAt ? new Date(c.fetchedAt).toISOString() : null };
       })
@@ -282,7 +299,7 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
       // Only the very first request waits; afterwards stale sources refresh in the background
       await loaded;
       if (cache.size === 0) await refresh(); else void refreshInBackground();
-      sendWatch(res);
+      await sendWatch(res);
     } catch (error) {
       console.error('Watch error:', error.message);
       res.status(500).json({ error: 'Upstream service error' });
@@ -294,7 +311,7 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     try {
       await loaded;
       await refresh({ force: true });
-      sendWatch(res);
+      await sendWatch(res);
     } catch (error) {
       console.error('Watch refresh error:', error.message);
       res.status(500).json({ error: 'Upstream service error' });
