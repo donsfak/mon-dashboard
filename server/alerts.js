@@ -13,6 +13,7 @@
 
 import path from 'path';
 import { readFile, writeFile, rename } from 'fs/promises';
+import { compareVersions, parseVersion } from './stack-security.js';
 
 const CONFIRM_CHECKS = 2;
 const DISK_FULL_PERCENT = 90;
@@ -31,6 +32,21 @@ const SOURCES = [
 
 const UPDATE_NAMES = { sonarr: 'Sonarr', radarr: 'Radarr', prowlarr: 'Prowlarr', jellyfin: 'Jellyfin' };
 const SEVERITY_FR = { critical: 'critique', high: 'élevée', medium: 'moyenne', low: 'faible' };
+
+// Where to update to: the version that fixes all the flaws at once, the highest of their fixes
+// (">= 1.6.4-beta.2" is read 1.6.4-beta.2), not the list of every fix (File Browser: 15).
+export function fixSummary(affected) {
+  const fixes = affected
+    .map((a) => String(a.fixedIn ?? '').split(',')[0].replace(/^\s*>=\s*/, '').trim())
+    .map((raw) => ({ raw, v: parseVersion(raw) }))
+    .filter((f) => f.v);
+  if (!fixes.length) return 'pas encore de correctif';
+  const target = fixes.reduce((a, b) => (compareVersions(b.v, a.v) > 0 ? b : a));
+  const version = `${target.raw}${target.v.pre ? ' (pré-version)' : ''}`;
+  const open = affected.length - fixes.length;
+  const done = `corrigé${fixes.length > 1 ? 's' : ''} en ${version}`;
+  return open ? `${fixes.length} ${done}, ${open} sans correctif` : done;
+}
 
 // snapshot: { <source>: { status, data } } for docker, jellyfin, seerr, qbittorrent, gmail,
 // status, resources, updates (status 0 = no answer), and backup: { startedAt, lastSuccessAt,
@@ -77,10 +93,9 @@ export function evaluate(snap, now = Date.now()) {
   for (const s of snap.stack?.data?.software ?? []) {
     if (s.status !== 'affected') continue;
     const affected = s.advisories.filter((a) => a.status === 'affected');
-    const fixes = [...new Set(affected.map((a) => a.fixedIn).filter(Boolean))];
     add(`vuln-${s.repo}`, ['critical', 'high'].includes(s.worst) ? 'error' : 'warn',
       `Faille de sécurité : ${s.name} ${s.version}`,
-      `${affected.length} avis (pire : ${SEVERITY_FR[s.worst] ?? s.worst})${fixes.length ? ` — corrigé en ${fixes.join(', ')}` : ' — pas encore de correctif'}`);
+      `${affected.length} avis (pire : ${SEVERITY_FR[s.worst] ?? s.worst}) — ${fixSummary(affected)}`);
   }
 
   for (const [key, u] of Object.entries(snap.updates?.data ?? {})) {
