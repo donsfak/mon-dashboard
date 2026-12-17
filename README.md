@@ -65,8 +65,13 @@ One-click launchers for daily desktop tools — VS Code, Jupyter (activates the 
 
 The layout is responsive (12 / 6 / 1 columns), keyboard-navigable, and honours *reduced motion*. Polling pauses while the tab is hidden.
 
+### Veille — « Me concerne »
+The security advisories that touch the software running on this server. The server lists the running containers and their version (pinned image tag, else the image's version label), and fetches each project's security advisories published on GitHub (repository advisories) twice a day; for each advisory the installed version is compared with the affected range and the fixed version (`server/stack-security.js`, `GET /api/watch/stack`). The tab shows the programs to update first — the worst advisories, the version that fixes them, a link to GitHub —, then the ones whose version is unknown (to check by hand), then the ones with no known flaw. A program with a flaw also raises a phone alert, ended once it's updated.
+
+GitHub allows 60 unauthenticated requests an hour: enough for the 18 projects twice a day, but setting `GITHUB_TOKEN` (a fine-grained token with no permissions) raises it to 5,000. When GitHub doesn't answer, the advisories known before are kept, and the tab says advisories are unavailable rather than "no flaw".
+
 ### Alerts on the phone
-Every minute the server checks its own API — the data the page shows — and pushes an alert to the phone through **ntfy** (the `ntfy` service, self-hosted): a stopped container, an unreachable service or a refused key (Jellyfin, Jellyseerr, qBittorrent, Gmail, Tailscale, Real-Debrid), a disk over 90 %, an update available. An alert is sent after 2 checks in a row, its end ("Rétabli : …") after 2 checks without it; alerts already sent are kept in `data/alerts-state.json`, so a redeploy doesn't send them again (`server/alerts.js`).
+Every minute the server checks its own API — the data the page shows — and pushes an alert to the phone through **ntfy** (the `ntfy` service, self-hosted): a stopped container, an unreachable service or a refused key (Jellyfin, Jellyseerr, qBittorrent, Gmail, Tailscale, Real-Debrid), a disk over 90 %, an update available. An alert is sent after 2 checks in a row, its end ("Rétabli : …") after 2 checks without it — an alert whose source doesn't answer is held, never reported as ended; alerts already sent are kept in `data/alerts-state.json`, so a redeploy doesn't send them again (`server/alerts.js`).
 
 On the phone: install the ntfy app, add the server `http://<tailscale-ip>:8095` and subscribe to the topic `mediahub` (Tailscale on). The port is blocked from the LAN by the LAN firewall. On iOS, ntfy.sh relays the wake-up (a message id, never its text). `NTFY_URL=` (empty) turns alerts off.
 

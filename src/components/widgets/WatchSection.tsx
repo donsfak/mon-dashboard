@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowBigUp, Bookmark, BookmarkCheck, Check, CheckCheck, ChevronDown, FileText, Loader2, MessageSquare,
-  Package, RefreshCw, Rss, Sparkles, Star
+  Package, RefreshCw, Rss, ShieldAlert, Sparkles, Star
 } from 'lucide-react';
 import { useDashboard } from '../../data/context';
 import { API_BASE, UNAUTHORIZED_EVENT } from '../../lib/api';
@@ -10,6 +10,7 @@ import { useNow } from '../../lib/hooks';
 import { OBSIDIAN_FOLDER, OBSIDIAN_GENERAL_FOLDER, OBSIDIAN_MOC, OBSIDIAN_VAULT, THEME_DOT } from '../../config/watch';
 import type { WatchItem, WatchSummary } from '../../types';
 import { IconButton } from '../ui/IconButton';
+import { StackSecurity } from './StackSecurity';
 import { EmptyMessage, StateMessage } from '../ui/StateMessage';
 import { Tile } from '../ui/Tile';
 
@@ -264,7 +265,7 @@ export function WatchRefresh() {
 // ── Section ──────────────────────────────────────────────────────────────────
 
 export function WatchSection() {
-  const { watch } = useDashboard();
+  const { watch, stack } = useDashboard();
   const data = watch.data;
   const [tab, setTab] = useState('une');
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -283,6 +284,8 @@ export function WatchSection() {
     const byTheme = (id: string) => data.items.filter((i) => i.themes.includes(id));
     return [
       { id: 'une', label: 'À la une', icon: Sparkles, items: interleaveBySource(data.items.filter((i) => i.featured)) },
+      // Not articles: the flaws touching the software running here (StackSecurity)
+      { id: 'stack', label: 'Me concerne', icon: ShieldAlert, items: [] as WatchItem[] },
       ...data.themes.map((t) => ({ id: t.id, label: t.label, icon: null, items: byTheme(t.id) })),
       { id: 'saved', label: 'À lire plus tard', icon: Bookmark, items: data.saved }
     ];
@@ -368,6 +371,7 @@ export function WatchSection() {
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Thèmes de veille">
         {tabs.map((t) => {
           const unread = unreadCount(t.items);
+          const affected = t.id === 'stack' ? (stack.data?.software ?? []).filter((s) => s.status === 'affected').length : 0;
           const active = t.id === current?.id;
           const Icon = t.icon;
           return (
@@ -384,71 +388,80 @@ export function WatchSection() {
               {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden /> : <span aria-hidden className={`h-2 w-2 rounded-full ${THEME_DOT[t.id] ?? 'bg-slate-500'}`} />}
               {t.label}
               {unread > 0 && <span className="rounded-full bg-white/10 px-1.5 text-xs tabular-nums text-slate-300">{unread}</span>}
+              {affected > 0 && (
+                <span className="rounded-full bg-rose-500/20 px-1.5 text-xs tabular-nums text-rose-300" title={`${affected} logiciel(s) touché(s) par une faille`}>{affected}</span>
+              )}
             </button>
           );
         })}
       </div>
 
-      <Tile className="!p-3 sm:!p-4">
-        {/* Toolbar */}
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-2">
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-400">
-            <input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} className="h-4 w-4 accent-violet-500" />
-            Non lus seulement
-          </label>
-          <div className="flex items-center gap-3 text-xs text-slate-500">
-            <span className="flex items-center gap-1" title={data.sources.filter((s) => !s.ok).map((s) => s.label).join(', ') || undefined}>
-              <Rss className="h-3.5 w-3.5" aria-hidden />{sourcesOk}/{data.sources.length} sources
-            </span>
-            {visible.some((i) => !isRead(i.id)) && (
-              <button
-                type="button"
-                onClick={() => markRead(visible.slice(0, limit).filter((i) => !isRead(i.id)).map((i) => i.id))}
-                className="flex items-center gap-1 rounded-lg px-2 py-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
-              >
-                <CheckCheck className="h-3.5 w-3.5" aria-hidden />Tout marquer comme lu
-              </button>
-            )}
+      {current?.id === 'stack' ? (
+        <Tile className="!p-3 sm:!p-4">
+          <StackSecurity stack={stack} />
+        </Tile>
+      ) : (
+        <Tile className="!p-3 sm:!p-4">
+          {/* Toolbar */}
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-2">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-400">
+              <input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} className="h-4 w-4 accent-violet-500" />
+              Non lus seulement
+            </label>
+            <div className="flex items-center gap-3 text-xs text-slate-500">
+              <span className="flex items-center gap-1" title={data.sources.filter((s) => !s.ok).map((s) => s.label).join(', ') || undefined}>
+                <Rss className="h-3.5 w-3.5" aria-hidden />{sourcesOk}/{data.sources.length} sources
+              </span>
+              {visible.some((i) => !isRead(i.id)) && (
+                <button
+                  type="button"
+                  onClick={() => markRead(visible.slice(0, limit).filter((i) => !isRead(i.id)).map((i) => i.id))}
+                  className="flex items-center gap-1 rounded-lg px-2 py-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  <CheckCheck className="h-3.5 w-3.5" aria-hidden />Tout marquer comme lu
+                </button>
+              )}
+            </div>
           </div>
-        </div>
 
-        {visible.length === 0 ? (
-          <div className="p-2">
-            <EmptyMessage>{current?.id === 'saved' ? 'Rien à lire plus tard' : unreadOnly ? 'Tout est lu ici' : 'Aucun article pour le moment'}</EmptyMessage>
-          </div>
-        ) : (
-          <>
-            <ul className="divide-y divide-line">
-              {visible.slice(0, limit).map((item) => (
-                <ItemRow
-                  key={item.id}
-                  item={item}
-                  section={sectionOf(item)}
-                  read={isRead(item.id)}
-                  saved={isSaved(item.id)}
-                  // Reading or saving an article often comes before sending it to Obsidian: start its summary now
-                  onOpen={() => { void loadSummary(item.id, { prefetch: true }); if (!isRead(item.id)) markRead([item.id]); }}
-                  onToggleRead={() => markRead([item.id], !isRead(item.id))}
-                  onToggleSaved={() => toggleSaved(item)}
-                  obsidian={obsidianState[item.id] ?? 'idle'}
-                  onObsidian={() => void sendToObsidian(item)}
-                  onObsidianHint={() => void loadSummary(item.id, { prefetch: true })}
-                  themeLabel={themeLabel}
-                />
-              ))}
-            </ul>
-            {visible.length > limit && (
-              <button
-                type="button"
-                onClick={() => setLimit((l) => l + PAGE)}
-                className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-sm text-slate-400 transition-colors hover:bg-surface-2 hover:text-white"
-              >
-                <ChevronDown className="h-4 w-4" aria-hidden />Afficher plus ({visible.length - limit})
-              </button>
-            )}
-          </>
-        )}
-      </Tile>
+          {visible.length === 0 ? (
+            <div className="p-2">
+              <EmptyMessage>{current?.id === 'saved' ? 'Rien à lire plus tard' : unreadOnly ? 'Tout est lu ici' : 'Aucun article pour le moment'}</EmptyMessage>
+            </div>
+          ) : (
+            <>
+              <ul className="divide-y divide-line">
+                {visible.slice(0, limit).map((item) => (
+                  <ItemRow
+                    key={item.id}
+                    item={item}
+                    section={sectionOf(item)}
+                    read={isRead(item.id)}
+                    saved={isSaved(item.id)}
+                    // Reading or saving an article often comes before sending it to Obsidian: start its summary now
+                    onOpen={() => { void loadSummary(item.id, { prefetch: true }); if (!isRead(item.id)) markRead([item.id]); }}
+                    onToggleRead={() => markRead([item.id], !isRead(item.id))}
+                    onToggleSaved={() => toggleSaved(item)}
+                    obsidian={obsidianState[item.id] ?? 'idle'}
+                    onObsidian={() => void sendToObsidian(item)}
+                    onObsidianHint={() => void loadSummary(item.id, { prefetch: true })}
+                    themeLabel={themeLabel}
+                  />
+                ))}
+              </ul>
+              {visible.length > limit && (
+                <button
+                  type="button"
+                  onClick={() => setLimit((l) => l + PAGE)}
+                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-sm text-slate-400 transition-colors hover:bg-surface-2 hover:text-white"
+                >
+                  <ChevronDown className="h-4 w-4" aria-hidden />Afficher plus ({visible.length - limit})
+                </button>
+              )}
+            </>
+          )}
+        </Tile>
+      )}
     </div>
   );
 }

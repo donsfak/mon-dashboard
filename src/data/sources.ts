@@ -1,7 +1,7 @@
 import { usePolling, resolveApiUrl } from '../lib/api';
 import type {
   DockerContainer, SystemResources, SystemStatus, TailscaleDevice, Weather, GmailInbox,
-  JellyfinItem, SeerrMedia, SeerrRequest, ServiceUpdates, QbtStats, PingData, SpotifyState, WatchData
+  JellyfinItem, SeerrMedia, SeerrRequest, ServiceUpdates, QbtStats, PingData, SpotifyState, StackReport, WatchData
 } from '../types';
 
 const toMovies = (raw: unknown) =>
@@ -25,6 +25,8 @@ export function useSources() {
     spotify:       usePolling<SpotifyState>('/spotify/now-playing', 10_000, { delay: 300 }),
     // Cheap: the server answers from its cache and refreshes stale feeds in the background
     watch:         usePolling<WatchData>('/watch', 45_000, { delay: 1500 }),
+    // Versions are read on each request, advisories refreshed by the server twice a day
+    stack:         usePolling<StackReport>('/watch/stack', 10 * 60_000, { delay: 2500 }),
   };
 }
 

@@ -1,0 +1,147 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { affects, assess, compareVersions, createStackSecurity, inventory, parseRange, parseVersion } from './stack-security.js';
+
+const v = (s) => parseVersion(s);
+const cmp = (a, b) => Math.sign(compareVersions(v(a), v(b)));
+
+test('versions as the containers label them, packaging suffixes dropped', () => {
+  assert.deepEqual(v('v1.6.2-ls366'), { main: [1, 6, 2], pre: null });
+  assert.deepEqual(v('4.0.20.3014-ls325'), { main: [4, 0, 20, 3014], pre: null });
+  assert.deepEqual(v('5.1.4-r2-ls439'), { main: [5, 1, 4], pre: null });
+  assert.deepEqual(v('v0.107.71'), { main: [0, 107, 71], pre: null });
+  assert.deepEqual(v('1.6.4-beta.1'), { main: [1, 6, 4], pre: ['beta', 1] });
+  for (const notAVersion of ['main', 'nightly', 'latest', '', null, '24.04 LTS']) assert.equal(v(notAVersion), null, String(notAVersion));
+});
+
+test('version order: numeric, missing segments are 0, a pre-release comes before its release', () => {
+  assert.equal(cmp('4.0.20.3014', '4.0.17.2950'), 1);
+  assert.equal(cmp('0.107.71', '0.107.73'), -1);
+  assert.equal(cmp('12.1', '12.0'), 1);
+  assert.equal(cmp('2.45.5', '2.45.5.0'), 0);
+  assert.equal(cmp('1.6.2', '1.6.4-beta.1'), -1);
+  assert.equal(cmp('1.6.4-beta.1', '1.6.4-beta.2'), -1);
+  assert.equal(cmp('1.6.4-beta.2', '1.6.4'), -1);
+  assert.equal(cmp('1.6.4-alpha.3', '1.6.4-beta.1'), -1);
+});
+
+test('ranges as GitHub advisories write them', () => {
+  assert.deepEqual(parseRange('>= 2.21.4, < 2.45.5').map((c) => c.op), ['>=', '<']);
+  assert.deepEqual(parseRange('<12.0').map((c) => c.op), ['<']);
+  assert.deepEqual(parseRange('v0.107.72').map((c) => c.op), ['=']);
+  assert.equal(parseRange('all versions'), null);
+  assert.equal(parseRange(null), null);
+});
+
+// Real advisories of December 2026 against the versions this server ran
+test('affected or not, on the real cases', () => {
+  const cases = [
+    ['FlareSolverr 3.5.2, "<= 3.5.2", no fix yet', 'v3.5.2', { vulnerable_version_range: '<= 3.5.2', patched_versions: null }, 'affected'],
+    ['AdGuard 0.107.71, "v0.107.72" fixed in 0.107.73', 'v0.107.71', { vulnerable_version_range: 'v0.107.72', patched_versions: 'v0.107.73' }, 'affected'],
+    ['Bazarr 1.6.2, "<= 1.6.4-beta.1"', 'v1.6.2-ls366', { vulnerable_version_range: '<= 1.6.4-beta.1', patched_versions: '>= 1.6.4-beta.2' }, 'affected'],
+    ['File Browser 2.57.0, "<= 2.63.23"', '2.57.0', { vulnerable_version_range: '<= 2.63.23', patched_versions: '' }, 'affected'],
+    ['Sonarr 4.0.20, ">= 4.0, < 4.0.17.2950"', '4.0.20.3014-ls325', { vulnerable_version_range: '>= 4.0, < 4.0.17.2950', patched_versions: null }, 'not-affected'],
+    ['Jellyfin 12.1, "< 12.0"', '12.1', { vulnerable_version_range: '< 12.0', patched_versions: '12.0' }, 'not-affected'],
+    ['Portainer 2.45.5, ">= 2.21.4, < 2.45.5"', '2.45.5', { vulnerable_version_range: '>= 2.21.4, < 2.45.5', patched_versions: '2.45.5' }, 'not-affected'],
+    ['Portainer 2.20, below the range\'s lower bound', '2.20.0', { vulnerable_version_range: '>= 2.21.4, < 2.45.5', patched_versions: '2.45.5' }, 'not-affected'],
+    ['version unknown', null, { vulnerable_version_range: '<= 3.5.2' }, 'unknown'],
+    ['range unreadable, no fix', '1.0.0', { vulnerable_version_range: 'all versions', patched_versions: null }, 'unknown']
+  ];
+  for (const [name, installed, vuln, expected] of cases) assert.equal(affects(installed, vuln), expected, name);
+});
+
+const container = (image, version, name = 'x') => ({ Image: image, Names: [`/${name}`], Labels: version ? { 'org.opencontainers.image.version': version } : {} });
+
+test('inventory: the projects behind the running images, with their version', () => {
+  const list = inventory([
+    container('lscr.io/linuxserver/bazarr:latest', 'v1.6.2-ls366', 'bazarr'),
+    container('ghcr.io/flaresolverr/flaresolverr:latest', 'v3.5.2', 'flaresolverr'),
+    container('ollama/ollama:0.40.22', '24.04', 'mediahub-ollama'),     // the label is Ubuntu's: the pinned tag wins
+    container('ghcr.io/maintainerr/maintainerr:latest', 'main', 'maintainerr'),
+    container('postgres:16', null, 'db'),                               // not in the catalog
+    container('mon-dashboard-dashboard', null, 'mediahub-dashboard')
+  ]);
+  assert.deepEqual(list.map((s) => [s.name, s.repo, s.container, s.version]), [
+    ['Bazarr', 'morpheus65535/bazarr', 'bazarr', 'v1.6.2-ls366'],
+    ['FlareSolverr', 'FlareSolverr/FlareSolverr', 'flaresolverr', 'v3.5.2'],
+    ['Maintainerr', 'Maintainerr/Maintainerr', 'maintainerr', null],
+    ['Ollama', 'ollama/ollama', 'mediahub-ollama', '0.40.22']
+  ]);
+});
+
+const advisory = (id, published, severity, range, fixed) => ({
+  ghsa_id: id, summary: `Faille ${id}`, severity, published_at: `${published}T10:00:00Z`, html_url: `https://github.com/advisories/${id}`,
+  vulnerabilities: [{ vulnerable_version_range: range, patched_versions: fixed }]
+});
+
+test('assess: affected advisories, the worst severity, old and withdrawn ones left out', () => {
+  const now = Date.parse('2026-12-17T00:00:00Z');
+  const report = assess({ name: 'AdGuard Home', repo: 'AdguardTeam/AdGuardHome', version: 'v0.107.71' }, [
+    advisory('GHSA-low', '2026-07-13', 'low', 'v0.107.74', 'v0.107.76'),
+    advisory('GHSA-crit', '2026-03-11', 'critical', 'v0.107.72', 'v0.107.73'),
+    advisory('GHSA-old', '2024-01-01', 'high', '< 0.107.80', '0.107.80'),
+    { ...advisory('GHSA-gone', '2026-05-01', 'high', '< 0.107.80', '0.107.80'), withdrawn_at: '2026-05-02T00:00:00Z' }
+  ], now);
+  assert.equal(report.status, 'affected');
+  assert.equal(report.worst, 'critical');
+  assert.deepEqual(report.advisories.map((a) => [a.id, a.status]), [['GHSA-low', 'affected'], ['GHSA-crit', 'affected']]);
+  const fine = assess({ name: 'Sonarr', repo: 'Sonarr/Sonarr', version: '4.0.20.3014-ls325' }, [advisory('GHSA-s', '2026-03-25', 'high', '>= 4.0, < 4.0.17.2950', null)], now);
+  assert.equal(fine.status, 'ok');
+  const unknown = assess({ name: 'Portainer', repo: 'portainer/portainer', version: null }, [advisory('GHSA-p', '2026-12-10', 'critical', '< 2.45.5', '2.45.5')], now);
+  assert.equal(unknown.status, 'unknown');
+});
+
+test('the report: versions read every time, advisories cached 12 h, a failure waits 30 min', async () => {
+  let clock = Date.parse('2026-12-17T08:00:00Z');
+  let calls = 0;
+  let down = false;
+  let version = 'v3.5.2';
+  const fetchImpl = async (url) => {
+    calls++;
+    if (down) return { ok: false, status: 403, json: async () => ({}) };
+    assert.match(url, /\/repos\/FlareSolverr\/FlareSolverr\/security-advisories\?state=published/);
+    return { ok: true, status: 200, json: async () => [advisory('GHSA-f', '2026-10-18', 'medium', '<= 3.5.2', '3.5.3')] };
+  };
+  const stack = createStackSecurity({ listContainers: async () => [container(`ghcr.io/flaresolverr/flaresolverr:latest`, version, 'flaresolverr')], fetchImpl, now: () => clock });
+  const quiet = console.warn; console.warn = () => {};
+  try {
+    const [a, b] = await Promise.all([stack.get(), stack.get()]);   // concurrent calls: one request
+    assert.equal(calls, 1);
+    assert.equal(a.software[0].status, 'affected');
+    assert.equal(b.software[0].status, 'affected');
+
+    version = 'v3.5.3';                                                // updated: seen at once, no new request
+    assert.equal((await stack.get()).software[0].status, 'ok');
+    assert.equal(calls, 1);
+
+    clock += 13 * 60 * 60 * 1000;                                      // 13 h later GitHub refuses
+    down = true;
+    version = 'v3.5.2';
+    const later = await stack.get();
+    assert.equal(calls, 2);
+    assert.equal(later.software[0].status, 'affected');                // the known advisories are kept
+    assert.equal(later.software[0].stale, true);
+    for (let i = 0; i < 5; i++) await stack.get();                     // checks every minute: no new request
+    assert.equal(calls, 2);
+    clock += 31 * 60 * 1000;                                           // after 30 min, it tries again
+    down = false;
+    const back = await stack.get();
+    assert.equal(calls, 3);
+    assert.equal(back.software[0].stale, undefined);
+  } finally {
+    console.warn = quiet;
+  }
+});
+
+test('a project never fetched and unreachable is reported as an error, not as fine', async () => {
+  const stack = createStackSecurity({
+    listContainers: async () => [container('ghcr.io/autobrr/autobrr:latest', 'v1.86.0', 'autobrr')],
+    fetchImpl: async () => ({ ok: false, status: 500, json: async () => ({}) })
+  });
+  const quiet = console.warn; console.warn = () => {};
+  try {
+    assert.equal((await stack.get()).software[0].status, 'error');
+  } finally {
+    console.warn = quiet;
+  }
+});

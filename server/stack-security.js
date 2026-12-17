@@ -1,0 +1,205 @@
+// Veille, "Me concerne": the security advisories of the software this server actually runs.
+// Inventory: the running containers (image, version label). Advisories: the ones each project
+// publishes on GitHub (repository security advisories), with the versions they affect. For each
+// advisory, the installed version tells whether this server is affected, not, or unknown.
+
+const GITHUB = 'https://api.github.com';
+const REFRESH_MS = 12 * 60 * 60 * 1000;   // twice a day: 60 unauthenticated GitHub calls an hour
+const RECENT_DAYS = 365;                   // older advisories are not shown
+
+// Images whose source label points to a packaging repo (linuxserver, jellyfin-packaging…) or
+// that carry none: the project's own repo, where its advisories are published
+const CATALOG = [
+  { image: /(^|\/)jellyfin\/jellyfin(:|$)/, repo: 'jellyfin/jellyfin', name: 'Jellyfin' },
+  { image: /linuxserver\/sonarr(:|$)/, repo: 'Sonarr/Sonarr', name: 'Sonarr' },
+  { image: /linuxserver\/radarr(:|$)/, repo: 'Radarr/Radarr', name: 'Radarr' },
+  { image: /linuxserver\/prowlarr(:|$)/, repo: 'Prowlarr/Prowlarr', name: 'Prowlarr' },
+  { image: /linuxserver\/bazarr(:|$)/, repo: 'morpheus65535/bazarr', name: 'Bazarr' },
+  { image: /linuxserver\/qbittorrent(:|$)/, repo: 'qbittorrent/qBittorrent', name: 'qBittorrent' },
+  { image: /linuxserver\/heimdall(:|$)/, repo: 'linuxserver/Heimdall', name: 'Heimdall' },
+  { image: /(^|\/)fallenbagel\/jellyseerr(:|$)/, repo: 'fallenbagel/jellyseerr', name: 'Jellyseerr' },
+  { image: /(^|\/)adguard\/adguardhome(:|$)/, repo: 'AdguardTeam/AdGuardHome', name: 'AdGuard Home' },
+  { image: /(^|\/)filebrowser\/filebrowser(:|$)/, repo: 'filebrowser/filebrowser', name: 'File Browser' },
+  { image: /flaresolverr\/flaresolverr(:|$)/, repo: 'FlareSolverr/FlareSolverr', name: 'FlareSolverr' },
+  { image: /autobrr\/autobrr(:|$)/, repo: 'autobrr/autobrr', name: 'autobrr' },
+  { image: /maintainerr\/maintainerr(:|$)/, repo: 'Maintainerr/Maintainerr', name: 'Maintainerr' },
+  { image: /(^|\/)rogerfar\/rdtclient(:|$)/, repo: 'rogerfar/rdt-client', name: 'RDT Client' },
+  { image: /(^|\/)portainer\/portainer-ce(:|$)/, repo: 'portainer/portainer', name: 'Portainer' },
+  { image: /(^|\/)ollama\/ollama(:|$)/, repo: 'ollama/ollama', name: 'Ollama' },
+  { image: /(^|\/)binwiederhier\/ntfy(:|$)/, repo: 'binwiederhier/ntfy', name: 'ntfy' },
+  { image: /(^|\/)tecnativa\/docker-socket-proxy(:|$)/, repo: 'Tecnativa/docker-socket-proxy', name: 'Docker socket proxy' }
+];
+
+// ── Versions ─────────────────────────────────────────────────────────────────
+
+// "v1.6.2-ls366" → { main: [1,6,2], pre: null }; "1.6.4-beta.1" → { main: [1,6,4], pre: ['beta',1] }
+// Packaging suffixes (linuxserver "-ls366", Alpine "-r2") are dropped. null: not a version.
+export function parseVersion(raw) {
+  const s = String(raw ?? '').trim().replace(/^v/i, '').replace(/(-r\d+)?-ls\d+$/i, '').replace(/-r\d+$/i, '');
+  const m = s.match(/^(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?$/);
+  if (!m) return null;
+  const pre = m[2] ? m[2].split('.').map((p) => (/^\d+$/.test(p) ? Number(p) : p)) : null;
+  return { main: m[1].split('.').map(Number), pre };
+}
+
+// <0, 0, >0 like a sort comparator; missing segments count as 0, a pre-release comes before its release
+export function compareVersions(a, b) {
+  for (let i = 0; i < Math.max(a.main.length, b.main.length); i++) {
+    const d = (a.main[i] ?? 0) - (b.main[i] ?? 0);
+    if (d) return d;
+  }
+  if (!a.pre || !b.pre) return (a.pre ? -1 : 0) - (b.pre ? -1 : 0);
+  for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i++) {
+    const x = a.pre[i], y = b.pre[i];
+    if (x === undefined || y === undefined) return x === undefined ? -1 : 1;
+    if (x === y) continue;
+    if (typeof x === 'number' && typeof y === 'number') return x - y;
+    return String(x) < String(y) ? -1 : 1;
+  }
+  return 0;
+}
+
+// ">= 2.21.4, < 2.45.5" → [{ op: '>=', v }, { op: '<', v }]; a bare version → [{ op: '=', v }].
+// null when any part can't be read.
+export function parseRange(range) {
+  if (!range || typeof range !== 'string') return null;
+  const parts = range.split(',').map((p) => p.trim()).filter(Boolean);
+  const out = [];
+  for (const part of parts) {
+    const m = part.match(/^(<=|>=|<|>|=)?\s*(.+)$/);
+    const v = m && parseVersion(m[2]);
+    if (!v) return null;
+    out.push({ op: m[1] || '=', v });
+  }
+  return out.length ? out : null;
+}
+
+const satisfies = (version, { op, v }) => {
+  const c = compareVersions(version, v);
+  return { '<': c < 0, '<=': c <= 0, '>': c > 0, '>=': c >= 0, '=': c === 0 }[op];
+};
+
+// 'affected' | 'not-affected' | 'unknown' for one vulnerability of an advisory. When the fixed
+// version is known, below it means affected (within the range's lower bound, if any): some
+// projects list a single version as the range ("v0.107.72") although every older one is too.
+export function affects(installedRaw, { vulnerable_version_range: range, patched_versions: patched }) {
+  const installed = parseVersion(installedRaw);
+  if (!installed) return 'unknown';
+  const constraints = parseRange(range);
+  const fixed = parseRange(String(patched ?? '').split(',')[0].replace(/^>=\s*/, ''));
+  const lower = constraints?.filter((c) => c.op === '>=' || c.op === '>') ?? [];
+  if (fixed?.length === 1 && fixed[0].op === '=') {
+    const below = compareVersions(installed, fixed[0].v) < 0;
+    return below && lower.every((c) => satisfies(installed, c)) ? 'affected' : 'not-affected';
+  }
+  if (!constraints) return 'unknown';
+  return constraints.every((c) => satisfies(installed, c)) ? 'affected' : 'not-affected';
+}
+
+// ── Inventory ────────────────────────────────────────────────────────────────
+
+// A pinned tag (ollama:0.40.22) says which version runs; a :latest image tells through its label.
+// The tag goes first: some labels describe the base image (Ollama's "24.04" is Ubuntu's).
+const versionOf = (container) => {
+  const tag = String(container.Image ?? '').split(':')[1];
+  if (parseVersion(tag)) return tag;
+  const label = container.Labels?.['org.opencontainers.image.version'];
+  return parseVersion(label) ? label : null;
+};
+
+// Running containers → [{ name, repo, container, version }], one per project
+export function inventory(containers) {
+  const found = new Map();
+  for (const c of containers) {
+    const entry = CATALOG.find((e) => e.image.test(String(c.Image ?? '')));
+    if (!entry || found.has(entry.repo)) continue;
+    found.set(entry.repo, { name: entry.name, repo: entry.repo, container: (c.Names?.[0] ?? '').replace(/^\//, ''), version: versionOf(c) });
+  }
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ── Advisories ───────────────────────────────────────────────────────────────
+
+const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };
+
+// One project's advisories, newest first, each with its status for the installed version
+export function assess(software, advisories, now = Date.now()) {
+  const since = new Date(now - RECENT_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const items = advisories
+    .filter((a) => (a.published_at ?? '') >= since && a.state !== 'withdrawn' && !a.withdrawn_at)
+    .map((a) => {
+      const vulns = a.vulnerabilities?.length ? a.vulnerabilities : [{}];
+      const statuses = vulns.map((v) => affects(software.version, v));
+      const status = statuses.includes('affected') ? 'affected' : statuses.includes('unknown') ? 'unknown' : 'not-affected';
+      return {
+        id: a.ghsa_id,
+        summary: a.summary,
+        severity: a.severity ?? 'unknown',
+        published: a.published_at?.slice(0, 10) ?? null,
+        url: a.html_url,
+        range: vulns[0].vulnerable_version_range ?? null,
+        fixedIn: vulns[0].patched_versions || null,
+        status
+      };
+    })
+    .sort((x, y) => (y.published ?? '').localeCompare(x.published ?? ''));
+  const affected = items.filter((i) => i.status === 'affected');
+  const worst = affected.map((i) => i.severity).sort((x, y) => (SEVERITY_ORDER[x] ?? 9) - (SEVERITY_ORDER[y] ?? 9))[0] ?? null;
+  const status = affected.length ? 'affected' : !software.version && items.length ? 'unknown' : 'ok';
+  return { ...software, status, worst, advisories: items };
+}
+
+// Report for the page and the alerts. The inventory is read on every call (local, quick): a
+// container just updated shows at once. Each project's advisories are cached 12 h; after a
+// failed request (GitHub down, rate limit) that project waits 30 min, keeping what it had, so
+// the alert monitor's checks every minute never hammer GitHub.
+const RETRY_AFTER_FAILURE_MS = 30 * 60 * 1000;
+
+export function createStackSecurity({ listContainers, fetchImpl = fetch, now = Date.now }) {
+  const cache = new Map();     // repo → { advisories, fetchedAt, failedAt }
+  const pending = new Map();   // repo → request in flight, shared by concurrent calls
+
+  const headers = () => ({
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'mediahub-dashboard',
+    ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {})
+  });
+
+  // Follows renamed repositories (GitHub answers with a redirect)
+  const fetchAdvisories = async (repo) => {
+    const r = await fetchImpl(`${GITHUB}/repos/${repo}/security-advisories?state=published&per_page=100`, { headers: headers(), signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) throw new Error(`GitHub HTTP ${r.status}`);
+    return r.json();
+  };
+
+  const advisoriesOf = async (repo) => {
+    const entry = cache.get(repo);
+    const fresh = entry?.advisories && now() - entry.fetchedAt < REFRESH_MS;
+    const waiting = entry?.failedAt && now() - entry.failedAt < RETRY_AFTER_FAILURE_MS;
+    if (fresh || waiting) return entry;
+    if (!pending.has(repo)) {
+      pending.set(repo, fetchAdvisories(repo)
+        .then((advisories) => cache.set(repo, { advisories, fetchedAt: now(), failedAt: null }).get(repo))
+        .catch((err) => {
+          console.warn(`⚠️  Me concerne : avis de ${repo} — ${err.message}`);
+          return cache.set(repo, { ...entry, failedAt: now() }).get(repo);
+        })
+        .finally(() => pending.delete(repo)));
+    }
+    return pending.get(repo);
+  };
+
+  return {
+    async get() {
+      const software = inventory(await listContainers());
+      const results = await Promise.all(software.map(async (s) => {
+        const entry = await advisoriesOf(s.repo);
+        if (!entry?.advisories) return { ...s, status: 'error', worst: null, advisories: [] };
+        // stale: the last refresh failed, these are the advisories known before
+        return { ...assess(s, entry.advisories, now()), ...(entry.failedAt ? { stale: true } : {}) };
+      }));
+      const fetched = [...cache.values()].map((e) => e.fetchedAt).filter(Boolean);
+      return { checkedAt: fetched.length ? new Date(Math.min(...fetched)).toISOString() : null, software: results };
+    }
+  };
+}

@@ -155,6 +155,31 @@ export type WatchSummary = {
   ai?: { summary: string; keyPoints: string[]; model: string };
 };
 
+// GET /api/watch/stack — security advisories of the software running here (Veille, "Me concerne")
+export type AdvisoryStatus = 'affected' | 'not-affected' | 'unknown';
+export type StackAdvisory = {
+  id: string;
+  summary: string;
+  severity: 'critical' | 'high' | 'medium' | 'low' | 'unknown';
+  published: string | null;
+  url: string;
+  range: string | null;
+  fixedIn: string | null;
+  status: AdvisoryStatus;
+};
+export type StackSoftware = {
+  name: string;
+  repo: string;
+  container: string;
+  version: string | null;
+  // affected: a flaw touches the installed version; unknown: version unknown; error: advisories unavailable
+  status: 'affected' | 'ok' | 'unknown' | 'error';
+  worst: StackAdvisory['severity'] | null;
+  stale?: boolean;
+  advisories: StackAdvisory[];
+};
+export type StackReport = { checkedAt: string | null; software: StackSoftware[] };
+
 export type WatchData = {
   themes: { id: string; label: string }[];
   items: WatchItem[];
