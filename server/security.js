@@ -3,7 +3,7 @@
 
 import crypto from 'crypto';
 import net from 'net';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 
 // ── Network allowlist ────────────────────────────────────────────────────────
 // Docker publishes ports past ufw, so the app filters source IPs itself.
