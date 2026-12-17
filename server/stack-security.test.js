@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { affects, assess, compareVersions, createStackSecurity, inventory, parseRange, parseVersion } from './stack-security.js';
+import { affects, assess, compareVersions, concerns, createStackSecurity, inventory, parseRange, parseVersion } from './stack-security.js';
 
 const v = (s) => parseVersion(s);
 const cmp = (a, b) => Math.sign(compareVersions(v(a), v(b)));
@@ -101,6 +101,31 @@ test('assess: affected advisories, the worst severity, old and withdrawn ones le
   assert.equal(fine.status, 'ok');
   const unknown = assess({ name: 'Portainer', repo: 'portainer/portainer', version: null }, [advisory('GHSA-p', '2026-12-10', 'critical', '< 2.45.5', '2.45.5')], now);
   assert.equal(unknown.status, 'unknown');
+});
+
+// Real FileBrowser Quantum advisories (December 2026): one range per release line
+test('a stable install skips the ranges of the beta line', () => {
+  const now = Date.parse('2026-12-17T00:00:00Z');
+  const quantum = (id, published, vulnerabilities) => ({ ghsa_id: id, summary: id, severity: 'medium', published_at: `${published}T10:00:00Z`, html_url: '', vulnerabilities });
+  const pair = (stable, stableFix, beta, betaFix) => [
+    { vulnerable_version_range: beta, patched_versions: betaFix },
+    { vulnerable_version_range: stable, patched_versions: stableFix }
+  ];
+  const report = assess({ name: 'FileBrowser Quantum', version: '2.1.0-stable' }, [
+    quantum('fixed-in-2.1.1', '2026-12-09', pair('<= 2.1.0-stable', '2.1.1-stable', '<= 2.2.0-beta', '2.2.1-beta')),
+    quantum('both-lines', '2026-12-09', [{ vulnerable_version_range: '>= 2.1.0-stable, <= 2.2.0-beta', patched_versions: '' }]),
+    quantum('fixed-in-2.1.0', '2026-11-14', pair('< 2.1.0-stable', '2.1.0-stable', '<= 2.1.4-beta', '2.1.5')),
+    quantum('beta-only-numbering', '2026-10-20', pair('<= 2.0.1-stable', '2.0.2-stable', '<= 2.1.2-beta', '2.1.3-beta')),
+    quantum('beta-only', '2026-10-20', [{ vulnerable_version_range: '>= 2.1.0-beta, <= 2.1.2-beta', patched_versions: '2.1.3-beta' }])
+  ], now);
+  assert.deepEqual(report.advisories.map((a) => [a.id, a.status]), [
+    ['fixed-in-2.1.1', 'affected'], ['both-lines', 'affected'], ['fixed-in-2.1.0', 'not-affected'],
+    ['beta-only-numbering', 'not-affected'], ['beta-only', 'not-affected']
+  ]);
+  assert.equal(report.advisories[0].fixedIn, '2.1.1-stable');      // the fix of its own line
+  // Projects without channels keep every range: a fix only in a beta still means "affected"
+  assert.equal(concerns('v1.6.2-ls366', { vulnerable_version_range: '<= 1.6.4-beta.1', patched_versions: '>= 1.6.4-beta.2' }), true);
+  assert.equal(concerns('2.1.0-stable', { vulnerable_version_range: '<= 2.2.0-beta', patched_versions: '2.2.1-beta' }), false);
 });
 
 test('the report: versions read every time, advisories cached 12 h, a failure waits 30 min', async () => {
