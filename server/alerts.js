@@ -5,6 +5,11 @@
 // An alert is sent once it shows in 2 checks in a row, and its end once it has been gone for 2
 // checks: a slow answer or a restart that lasts seconds doesn't buzz the phone. Alerts already
 // sent are kept on disk, so a redeploy doesn't send them again.
+//
+// When the Internet connection itself is down (DNS or link: frequent on this Wi-Fi), the
+// alerts of online services (Gmail, Real-Debrid, Tailscale) are held — neither sent nor ended —
+// until it has been back for 5 minutes; the local ones go on. A long outage is told once, when
+// the connection is back (the phone can't be reached before).
 
 import path from 'path';
 import { readFile, writeFile, rename } from 'fs/promises';
@@ -137,6 +142,54 @@ export function createTracker(notified = new Map()) {
   };
 }
 
+// ── Internet ─────────────────────────────────────────────────────────────────
+
+// Alerts that an Internet outage alone raises
+export const needsInternet = (id) => id === 'source-gmail' || id.startsWith('gmail-') || id === 'service-tailscale' || id === 'service-realDebrid';
+
+// Up when any of these answers, whatever the status: the name was resolved and the server
+// reached. Three providers, so one of them failing isn't an outage.
+const PROBES = ['http://connectivitycheck.gstatic.com/generate_204', 'https://cloudflare.com/cdn-cgi/trace', 'http://detectportal.firefox.com/success.txt'];
+export const probeInternet = (fetchImpl = fetch) => Promise.any(PROBES.map(async (url) => {
+  const r = await fetchImpl(url, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+  await r.body?.cancel();
+  return true;
+})).catch(() => false);
+
+const HOLD_AFTER_OUTAGE_MS = 5 * 60 * 1000;   // online services take a while to answer again
+const LONG_OUTAGE_MS = 10 * 60 * 1000;        // told on the phone when back
+
+// Successive probe results → whether online alerts are held, and the outage that just ended
+export function createInternetWatch(now = Date.now) {
+  let downSince = null;     // current outage
+  let lastDownAt = null;    // last probe that failed
+  return {
+    record(up) {
+      const t = now();
+      if (!up) {
+        downSince ??= t;
+        lastDownAt = t;
+        return null;
+      }
+      if (downSince === null) return null;
+      const ended = { from: downSince, to: t };
+      downSince = null;
+      return ended;
+    },
+    holding: () => lastDownAt !== null && (downSince !== null || now() - lastDownAt < HOLD_AFTER_OUTAGE_MS),
+    down: () => downSince !== null
+  };
+}
+
+const hhmm = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: process.env.TZ || 'Africa/Abidjan' });
+export const outageMessage = (topic, { from, to }) => ({
+  topic,
+  title: 'Connexion Internet rétablie',
+  message: `Coupée environ ${Math.round((to - from) / 60_000)} min (de ${hhmm(from)} à ${hhmm(to)}). Les alertes des services en ligne étaient en pause.`,
+  priority: 2,
+  tags: ['globe_with_meridians']
+});
+
 // ── ntfy ─────────────────────────────────────────────────────────────────────
 
 const PRIORITY = { error: 4, warn: 3, info: 2 };
@@ -169,11 +222,14 @@ export function startAlertMonitor({
   dataDir,
   intervalMs = 60_000,
   backupStatus = () => null,            // () => status of server/backup.js, null when off
-  fetchImpl = fetch
+  fetchImpl = fetch,
+  internetUp = () => probeInternet(fetchImpl),
+  now = Date.now
 }) {
   if (!ntfyUrl) return null;
   const stateFile = path.join(dataDir, 'alerts-state.json');
   let tracker = null;
+  const internet = createInternetWatch(now);
 
   const load = async () => {
     try {
@@ -210,13 +266,23 @@ export function startAlertMonitor({
   let checked = false;
   const check = async () => {
     tracker ??= createTracker(await load());
-    const snap = await snapshot();
-    const current = evaluate(snap);
-    const { raised, resolved } = tracker.update(current, heldBy(snap));
+    const [snap, up] = await Promise.all([snapshot(), internetUp()]);
+    const wasDown = internet.down();
+    const outage = internet.record(up);
+    if (!up && !wasDown) console.warn('🌐 Internet coupé — alertes des services en ligne en pause');
+    if (outage) console.log(`🌐 Internet rétabli après ${Math.max(1, Math.round((outage.to - outage.from) / 60_000))} min`);
+    const holding = internet.holding();
+    const held = heldBy(snap);
+    // While the connection is down or just back, online services' alerts are neither raised nor ended
+    const current = evaluate(snap).filter((a) => !(holding && needsInternet(a.id)));
+    const { raised, resolved } = tracker.update(current, (id) => (holding && needsInternet(id)) || held(id));
     // Once per start, so the logs show the checks run even when there is nothing to send
     if (!checked) {
       checked = true;
       console.log(`🔔 Alertes : premier contrôle fait — ${current.length ? `${current.length} problème(s) en cours` : 'aucun problème'}`);
+    }
+    if (outage && outage.to - outage.from >= LONG_OUTAGE_MS) {
+      await publish(outageMessage(topic, outage)).catch((err) => console.warn(`⚠️  Fin de coupure Internet non envoyée — ${err.message}`));
     }
     if (!raised.length && !resolved.length) return;
     for (const [alert, isEnd] of [...raised.map((a) => [a, false]), ...resolved.map((a) => [a, true])]) {
