@@ -141,6 +141,10 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       WATCH_SUMMARY_MODEL: ${WATCH_SUMMARY_MODEL:-}
 
+      # Push alerts to the phone (server/alerts.js): the ntfy service below. Empty: no alerts
+      NTFY_URL: ${NTFY_URL-http://ntfy:8080}
+      NTFY_TOPIC: ${NTFY_TOPIC:-mediahub}
+
       # Weather (OpenWeatherMap)
       OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
       WEATHER_CITY: ${WEATHER_CITY:-}
@@ -234,6 +238,48 @@ services:
     networks:
       - mediahub
 
+  # ============================================
+  # ntfy: push notifications to the phone (alerts from the dashboard)
+  # ============================================
+  # Published on NTFY_PORT for the phone, through Tailscale: the LAN firewall
+  # (host/lan-firewall.sh) blocks this port from the LAN like every Docker-published port.
+  # iOS: Apple only wakes the app through ntfy.sh, which gets a message id, never its text.
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.4
+    container_name: mediahub-ntfy
+    command: serve
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-UTC}
+      NTFY_BASE_URL: http://${NTFY_HOST:-100.70.128.90}:${NTFY_PORT:-8095}
+      NTFY_LISTEN_HTTP: ":8080"            # unprivileged port: no capability needed
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_CACHE_DURATION: 72h
+      NTFY_UPSTREAM_BASE_URL: https://ntfy.sh
+    ports:
+      - "${NTFY_PORT:-8095}:8080"
+    volumes:
+      - ntfy-cache:/var/cache/ntfy
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --tries=1 -O - http://localhost:8080/v1/health | grep -q '\"healthy\":true'"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          pids: 50
+    networks:
+      - mediahub
+
 # ============================================
 # Networks
 # ============================================
@@ -252,4 +298,7 @@ volumes:
     driver: local
 
   ollama-models:
+    driver: local
+
+  ntfy-cache:
     driver: local

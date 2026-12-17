@@ -65,6 +65,11 @@ One-click launchers for daily desktop tools — VS Code, Jupyter (activates the 
 
 The layout is responsive (12 / 6 / 1 columns), keyboard-navigable, and honours *reduced motion*. Polling pauses while the tab is hidden.
 
+### Alerts on the phone
+Every minute the server checks its own API — the data the page shows — and pushes an alert to the phone through **ntfy** (the `ntfy` service, self-hosted): a stopped container, an unreachable service or a refused key (Jellyfin, Jellyseerr, qBittorrent, Gmail, Tailscale, Real-Debrid), a disk over 90 %, an update available. An alert is sent after 2 checks in a row, its end ("Rétabli : …") after 2 checks without it; alerts already sent are kept in `data/alerts-state.json`, so a redeploy doesn't send them again (`server/alerts.js`).
+
+On the phone: install the ntfy app, add the server `http://<tailscale-ip>:8095` and subscribe to the topic `mediahub` (Tailscale on). The port is blocked from the LAN by the LAN firewall. On iOS, ntfy.sh relays the wake-up (a message id, never its text). `NTFY_URL=` (empty) turns alerts off.
+
 ---
 
 ## Stack

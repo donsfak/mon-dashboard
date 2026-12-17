@@ -1,0 +1,194 @@
+// Alerts pushed to the phone (ntfy). The server checks its own API every minute — the same data
+// the page shows — and applies the page's rules (src/data/derive.ts, buildAlerts): stopped
+// containers, unreachable services or refused keys, full disks, available updates.
+//
+// An alert is sent once it shows in 2 checks in a row, and its end once it has been gone for 2
+// checks: a slow answer or a restart that lasts seconds doesn't buzz the phone. Alerts already
+// sent are kept on disk, so a redeploy doesn't send them again.
+
+import path from 'path';
+import { readFile, writeFile, rename } from 'fs/promises';
+
+const CONFIRM_CHECKS = 2;
+const DISK_FULL_PERCENT = 90;
+
+// Sources whose route answers 400 when not configured (ignored) and anything else but 200 when
+// down. Tailscale and Real-Debrid come from /system/status, which already waits 3 min.
+const SOURCES = [
+  ['docker', 'Docker'],
+  ['jellyfin', 'Jellyfin'],
+  ['seerr', 'Jellyseerr'],
+  ['qbittorrent', 'qBittorrent'],
+  ['gmail', 'Gmail']
+];
+
+const UPDATE_NAMES = { sonarr: 'Sonarr', radarr: 'Radarr', prowlarr: 'Prowlarr', jellyfin: 'Jellyfin' };
+
+// snapshot: { <source>: { status, data } } for docker, jellyfin, seerr, qbittorrent, gmail,
+// status, resources, updates (status 0 = no answer). Returns [{ id, level, title, detail }].
+export function evaluate(snap) {
+  const alerts = [];
+  const add = (id, level, title, detail) => alerts.push({ id, level, title, detail });
+
+  for (const [key, label] of SOURCES) {
+    const { status } = snap[key] ?? {};
+    if (status && status !== 200 && status !== 400) add(`source-${key}`, 'error', `${label} injoignable`, 'Service arrêté ou clé API refusée.');
+  }
+
+  for (const [key, label] of [['tailscale', 'Tailscale'], ['realDebrid', 'Real-Debrid']]) {
+    const s = snap.status?.data?.[key];
+    if (!s?.configured || s.active) continue;
+    if (s.reason === 'auth') add(`service-${key}`, 'error', `${label} : identifiants refusés`, 'Clé ou client OAuth à renouveler dans .env.');
+    else add(`service-${key}`, 'error', `${label} injoignable`, 'Aucune réponse depuis plus de 3 minutes.');
+  }
+
+  for (const inbox of snap.gmail?.data ?? []) {
+    if (inbox.status === 'expired') add(`gmail-${inbox.email}`, 'warn', `Gmail déconnecté : ${inbox.email}`, 'Jeton expiré — relancer scripts/gmail-auth.cjs.');
+    else if (inbox.status === 'unreachable') add(`gmail-${inbox.email}`, 'warn', 'Gmail injoignable', 'Aucune réponse de Google depuis plus de 30 minutes.');
+  }
+
+  // One alert per container, so each one's stop and restart is told apart
+  for (const c of snap.docker?.status === 200 ? snap.docker.data ?? [] : []) {
+    if (c.state !== 'running') add(`container-${c.name}`, 'warn', `Conteneur arrêté : ${c.name}`, c.status || c.state);
+  }
+
+  for (const disk of snap.resources?.data?.disks ?? []) {
+    if (disk.percent >= DISK_FULL_PERCENT) {
+      add(`disk-${disk.path}`, 'warn', `Disque ${disk.label} plein à ${disk.percent} %`, `${disk.usedGb} / ${disk.totalGb} Go utilisés`);
+    }
+  }
+
+  for (const [key, u] of Object.entries(snap.updates?.data ?? {})) {
+    if (u?.updateAvailable === true) add(`update-${key}`, 'info', `Mise à jour disponible : ${UPDATE_NAMES[key] ?? key}`, 'Une nouvelle version est publiée.');
+  }
+  return alerts;
+}
+
+// Turns successive evaluations into notifications: { raised: [alert], resolved: [alert] }.
+// notified: ids already sent (loaded from disk). Info alerts (updates) aren't followed by an
+// "end" message: an update installed isn't news.
+export function createTracker(notified = new Map()) {
+  const seen = new Map();      // id → checks in a row it was present
+  const missing = new Map();   // id → checks in a row it was absent, while notified
+  return {
+    notified,
+    update(alerts) {
+      const raised = [];
+      const resolved = [];
+      const present = new Set(alerts.map((a) => a.id));
+      for (const a of alerts) {
+        seen.set(a.id, (seen.get(a.id) ?? 0) + 1);
+        missing.delete(a.id);
+        if (!notified.has(a.id) && seen.get(a.id) >= CONFIRM_CHECKS) {
+          notified.set(a.id, a);
+          raised.push(a);
+        }
+      }
+      for (const id of [...seen.keys()]) if (!present.has(id)) seen.delete(id);
+      for (const [id, a] of [...notified]) {
+        if (present.has(id)) continue;
+        missing.set(id, (missing.get(id) ?? 0) + 1);
+        if (missing.get(id) >= CONFIRM_CHECKS) {
+          notified.delete(id);
+          missing.delete(id);
+          if (a.level !== 'info') resolved.push(a);
+        }
+      }
+      return { raised, resolved };
+    }
+  };
+}
+
+// ── ntfy ─────────────────────────────────────────────────────────────────────
+
+const PRIORITY = { error: 4, warn: 3, info: 2 };
+const TAGS = { error: ['rotating_light'], warn: ['warning'], info: ['package'] };
+
+// JSON publishing: UTF-8 titles (é, à…) can't go in HTTP headers
+export const ntfyMessage = (topic, alert, resolved = false) => (resolved
+  ? { topic, title: `Rétabli : ${alert.title}`, message: 'Le problème a disparu.', priority: 2, tags: ['white_check_mark'] }
+  : { topic, title: alert.title, message: alert.detail || alert.title, priority: PRIORITY[alert.level] ?? 3, tags: TAGS[alert.level] ?? [] });
+
+// ── Monitor ──────────────────────────────────────────────────────────────────
+
+const ROUTES = {
+  docker: '/docker/containers',
+  jellyfin: '/jellyfin/movies',
+  seerr: '/jellyseer/requests',
+  qbittorrent: '/qbittorrent/stats',
+  gmail: '/gmail/inboxes',
+  status: '/system/status',
+  resources: '/system/resources',
+  updates: '/services/updates'
+};
+
+export function startAlertMonitor({
+  apiBase,                              // e.g. http://127.0.0.1:3000/api
+  cookie,                               // () => a session cookie for the server's own API
+  ntfyUrl = process.env.NTFY_URL,
+  topic = process.env.NTFY_TOPIC || 'mediahub',
+  dataDir,
+  intervalMs = 60_000,
+  fetchImpl = fetch
+}) {
+  if (!ntfyUrl) return null;
+  const stateFile = path.join(dataDir, 'alerts-state.json');
+  let tracker = null;
+
+  const load = async () => {
+    try {
+      const { notified = [] } = JSON.parse(await readFile(stateFile, 'utf8'));
+      return new Map(notified.map((a) => [a.id, a]));
+    } catch { return new Map(); }   // first run, or unreadable: worst case, alerts are sent again
+  };
+  const save = async () => {
+    const tmp = `${stateFile}.tmp`;
+    await writeFile(tmp, JSON.stringify({ notified: [...tracker.notified.values()] }));
+    await rename(tmp, stateFile);
+  };
+
+  const snapshot = async () => {
+    const headers = { cookie: cookie() };
+    const entries = await Promise.all(Object.entries(ROUTES).map(async ([key, route]) => {
+      try {
+        const r = await fetchImpl(`${apiBase}${route}`, { headers, signal: AbortSignal.timeout(30_000) });
+        return [key, { status: r.status, data: r.ok ? await r.json() : null }];
+      } catch {
+        return [key, { status: 0, data: null }];   // no answer: not enough to call a service down
+      }
+    }));
+    return Object.fromEntries(entries);
+  };
+
+  const publish = (message) => fetchImpl(ntfyUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(message),
+    signal: AbortSignal.timeout(10_000)
+  }).then((r) => { if (!r.ok) throw new Error(`ntfy HTTP ${r.status}`); });
+
+  const check = async () => {
+    tracker ??= createTracker(await load());
+    const { raised, resolved } = tracker.update(evaluate(await snapshot()));
+    if (!raised.length && !resolved.length) return;
+    for (const [alert, isEnd] of [...raised.map((a) => [a, false]), ...resolved.map((a) => [a, true])]) {
+      try {
+        await publish(ntfyMessage(topic, alert, isEnd));
+        console.log(`🔔 Alerte ${isEnd ? 'terminée' : 'envoyée'} : ${alert.title}`);
+      } catch (err) {
+        // Not sent: forget it so the next check tries again
+        if (!isEnd) tracker.notified.delete(alert.id);
+        console.warn(`⚠️  Alerte non envoyée (${alert.title}) — ${err.message}`);
+      }
+    }
+    await save().catch((err) => console.error(`❌ Alertes : sauvegarde de l'état — ${err.message}`));
+  };
+
+  const run = () => check().catch((err) => console.error(`❌ Alertes : contrôle — ${err.message}`));
+  const timer = setInterval(run, intervalMs);
+  timer.unref();
+  // First check once the server and its caches have warmed up
+  setTimeout(run, Math.min(intervalMs, 60_000)).unref();
+  console.log(`🔔 Alertes : envoyées à ntfy (canal « ${topic} »), contrôle toutes les ${Math.round(intervalMs / 1000)} s`);
+  return { check, stop: () => clearInterval(timer) };
+}
