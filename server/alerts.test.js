@@ -88,13 +88,16 @@ test('monitor: checks its own API, publishes to ntfy, and a restart sends nothin
     return { ok: status === 200, status, json: async () => data };
   };
   const options = { apiBase: 'http://api/api', cookie: () => 'mh_session=test', ntfyUrl: 'http://ntfy:8080', topic: 'mediahub', dataDir, intervalMs: 3_600_000, fetchImpl };
-  const quiet = console.log; console.log = () => {};
+  const logs = [];
+  const quiet = console.log; console.log = (line) => logs.push(line);
   try {
     let monitor = startAlertMonitor(options);
     await monitor.check(); await monitor.check();
     monitor.stop();
     assert.deepEqual(published.map((m) => m.title), ['Conteneur arrêté : sonarr']);
     assert.ok(cookies.every((c) => c === 'mh_session=test'));
+    // The first check of each start says so in the logs, once
+    assert.equal(logs.filter((l) => l.includes('premier contrôle fait — 1 problème(s) en cours')).length, 1);
     const saved = JSON.parse(await readFile(path.join(dataDir, 'alerts-state.json'), 'utf8'));
     assert.deepEqual(saved.notified.map((a) => a.id), ['container-sonarr']);
 
