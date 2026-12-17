@@ -207,19 +207,25 @@ export function createStackSecurity({ listContainers, versionProbes = {}, fetchI
   const probed = new Map();    // repo → { version, at }
   let repos = null;            // installed repos for matcher(): { set, at }
 
+  const probing = new Map();    // repo → request in flight, shared by concurrent calls
   const probeVersion = async (repo) => {
     const entry = probed.get(repo);
     if (entry && now() - entry.at < (entry.version ? PROBE_TTL_MS : PROBE_RETRY_MS)) return entry.version;
-    let version = null;
-    try {
-      const v = await versionProbes[repo]();
-      version = parseVersion(v) ? String(v) : null;
-      if (!version) console.warn(`⚠️  Me concerne : version de ${repo} illisible (${JSON.stringify(v)})`);
-    } catch (err) {
-      console.warn(`⚠️  Me concerne : version de ${repo} — ${err.message}`);
+    if (!probing.has(repo)) {
+      probing.set(repo, (async () => {
+        let version = null;
+        try {
+          const v = await versionProbes[repo]();
+          version = parseVersion(v) ? String(v) : null;
+          if (!version) console.warn(`⚠️  Me concerne : version de ${repo} illisible (${JSON.stringify(v)})`);
+        } catch (err) {
+          console.warn(`⚠️  Me concerne : version de ${repo} — ${err.message}`);
+        }
+        probed.set(repo, { version, at: now() });
+        return version;
+      })().finally(() => probing.delete(repo)));
     }
-    probed.set(repo, { version, at: now() });
-    return version;
+    return probing.get(repo);
   };
 
   const installed = async () => {

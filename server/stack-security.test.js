@@ -202,6 +202,8 @@ test('versions asked to the program itself when the image has none, kept 10 min,
   const versionOf = async (name) => (await stack.get()).software.find((s) => s.container === name).version;
   const quiet = console.warn; console.warn = () => {};
   try {
+    await Promise.all([stack.get(), stack.get()]);                     // concurrent calls: asked once
+    assert.equal(asked, 1);
     assert.equal(await versionOf('jellyseerr'), '2.7.3');
     assert.equal(await versionOf('flaresolverr'), 'v3.5.2');
     assert.equal(asked, 1);                                            // kept: the alert checks run every minute
