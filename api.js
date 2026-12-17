@@ -17,6 +17,7 @@ import { tailscaleAuth, TailscaleAuthError, tailscaleConfigured, tailscaleTailne
 import { warmUpLocalModel } from './server/ai-summary.js';
 import { startAlertMonitor } from './server/alerts.js';
 import { startDailyBackup } from './server/backup.js';
+import { createInboxHealth } from './server/inbox-health.js';
 import { createStackSecurity } from './server/stack-security.js';
 import { requestTimeout } from './server/timeout.js';
 
@@ -1140,9 +1141,8 @@ const fetchUnreadCount = async (gmailClient, email) => {
   }
 };
 
-// Last successful count per account, served during network blips
-const GMAIL_STALE_MAX_MS = 30 * 60 * 1000;
-const gmailLastGood = new Map();
+// Last successful count per account, served during network blips (server/inbox-health.js)
+const inboxHealth = createInboxHealth();
 
 app.get('/api/gmail/inboxes', async (req, res) => {
   try {
@@ -1161,19 +1161,13 @@ app.get('/api/gmail/inboxes', async (req, res) => {
         return { email, label, count: 0, configured: false, status: 'expired' };
       }
       try {
-        const count = await fetchUnreadCount(gmailClient, email);
-        gmailLastGood.set(email, { count, at: Date.now() });
-        return { email, label, count, configured: true, status: 'ok' };
+        return { email, label, configured: true, ...inboxHealth.ok(email, await fetchUnreadCount(gmailClient, email)) };
       } catch (err) {
         if (isGmailAuthError(err)) {
           return { email, label, count: 0, configured: false, status: 'expired' };
         }
         // Network blip: keep the last known count rather than "disconnected"
-        const last = gmailLastGood.get(email);
-        if (last && Date.now() - last.at < GMAIL_STALE_MAX_MS) {
-          return { email, label, count: last.count, configured: true, status: 'ok', stale: true };
-        }
-        return { email, label, count: last?.count ?? 0, configured: true, status: 'unreachable' };
+        return { email, label, configured: true, ...inboxHealth.failed(email) };
       }
     }));
 
