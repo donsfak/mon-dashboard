@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile } from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import { createInternetWatch, createTracker, evaluate, heldBy, needsInternet, ntfyMessage, outageMessage, probeInternet, startAlertMonitor } from './alerts.js';
+import { createInternetWatch, createTracker, evaluate, fixSummary, heldBy, needsInternet, ntfyMessage, outageMessage, probeInternet, startAlertMonitor } from './alerts.js';
 
 // Everything fine, as the API answers it
 const healthy = () => ({
@@ -144,7 +144,7 @@ test('evaluate: one alert per program with a published flaw, its level from the 
     { name: 'Portainer', repo: 'portainer/portainer', version: null, status: 'unknown', worst: null, advisories: [adv('p', 'critical', 'unknown', '2.45.5')] }
   ];
   assert.deepEqual(evaluate(snap), [
-    { id: 'vuln-AdguardTeam/AdGuardHome', level: 'error', title: 'Faille de sécurité : AdGuard Home v0.107.71', detail: '2 avis (pire : critique) — corrigé en v0.107.73, v0.107.76' },
+    { id: 'vuln-AdguardTeam/AdGuardHome', level: 'error', title: 'Faille de sécurité : AdGuard Home v0.107.71', detail: '2 avis (pire : critique) — corrigés en v0.107.76' },
     { id: 'vuln-FlareSolverr/FlareSolverr', level: 'warn', title: 'Faille de sécurité : FlareSolverr v3.5.2', detail: '1 avis (pire : moyenne) — pas encore de correctif' }
   ]);
 });
@@ -262,4 +262,15 @@ test('monitor: an Internet outage holds the online alerts only, and a long one i
     [console.log, console.warn] = quiet;
     monitor.stop();
   }
+});
+
+// Real fixes of December 2026
+test('fix summary: the one version that fixes everything, a pre-release said so, flaws without a fix counted', () => {
+  const fixed = (...versions) => versions.map((fixedIn) => ({ fixedIn }));
+  assert.equal(fixSummary(fixed('>= 1.6.4-beta.2', '>= 1.6.4-beta.1', '>= v1.6.3-beta.25', '1.6.3-beta.11')), 'corrigés en 1.6.4-beta.2 (pré-version)');   // Bazarr
+  assert.equal(fixSummary(fixed('2.1.1-stable', '2.1.1-stable', '2.1.1-stable')), 'corrigés en 2.1.1-stable');                                  // Quantum: a release
+  assert.equal(fixSummary(fixed('2.45.6')), 'corrigé en 2.45.6');
+  assert.equal(fixSummary(fixed('3.1.0', '3.5.2', '3.4.0', null, '')), '3 corrigés en 3.5.2, 2 sans correctif');
+  assert.equal(fixSummary(fixed(null)), 'pas encore de correctif');
+  assert.equal(fixSummary(fixed('2.45.6, 3.2.1')), 'corrigé en 2.45.6');                                                                           // first fix of the line
 });
