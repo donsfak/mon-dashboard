@@ -19,7 +19,7 @@ const BACKUP_LATE_MS = 26 * 60 * 60 * 1000;
 const SOURCES = [
   ['docker', 'Docker'],
   ['jellyfin', 'Jellyfin'],
-  ['seerr', 'Jellyseerr'],
+  ['seerr', 'Seerr'],
   ['qbittorrent', 'qBittorrent'],
   ['gmail', 'Gmail']
 ];

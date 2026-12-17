@@ -18,7 +18,8 @@ const CATALOG = [
   { image: /linuxserver\/bazarr(:|$)/, repo: 'morpheus65535/bazarr', name: 'Bazarr', keywords: /\bbazarr\b/i },
   { image: /linuxserver\/qbittorrent(:|$)/, repo: 'qbittorrent/qBittorrent', name: 'qBittorrent', keywords: /\bqbittorrent\b/i },
   { image: /linuxserver\/heimdall(:|$)/, repo: 'linuxserver/Heimdall', name: 'Heimdall', keywords: /\bheimdall\b/i },
-  // Jellyseerr and Overseerr merged into Seerr (2026)
+  // Jellyseerr and Overseerr merged into Seerr (2026); its news may still use the old names
+  { image: /(^|\/)seerr-team\/seerr(:|$)/, repo: 'seerr-team/seerr', name: 'Seerr', keywords: /\b(?:seerr|jellyseerr|overseerr)\b/i },
   { image: /(^|\/)fallenbagel\/jellyseerr(:|$)/, repo: 'fallenbagel/jellyseerr', name: 'Jellyseerr', keywords: /\b(?:jellyseerr|seerr)\b/i },
   { image: /(^|\/)adguard\/adguardhome(:|$)/, repo: 'AdguardTeam/AdGuardHome', name: 'AdGuard Home', keywords: /\badguard ?home\b/i },
   // "a file browser" is a common phrase: only the project's own spelling
@@ -194,8 +195,9 @@ export function assess(software, advisories, now = Date.now()) {
 // the alert monitor's checks every minute never hammer GitHub.
 const RETRY_AFTER_FAILURE_MS = 30 * 60 * 1000;
 
-// Images without a version (no pinned tag, no label: Jellyseerr, Portainer) are asked
-// through their own API. A version is kept 10 min; after a failure, asked again in 2 min,
+// Images without a version (no pinned tag, no label: Seerr, Portainer) are asked through
+// their own API; `always` ones even when the image has one (Jellyfin's label says 12.1 while
+// it runs 12.4.0), the image's version staying the fallback. A version is kept 10 min; after a failure, asked again in 2 min,
 // keeping the last known one meanwhile: an outage doesn't change what is installed, and an
 // unknown version would end the program's flaw alert with a false "Rétabli".
 const PROBE_TTL_MS = 10 * 60 * 1000;
@@ -217,7 +219,7 @@ export function createStackSecurity({ listContainers, versionProbes = {}, fetchI
       probing.set(repo, (async () => {
         let version = null;
         try {
-          const v = await versionProbes[repo]();
+          const v = await versionProbes[repo].ask();
           version = parseVersion(v) ? String(v) : null;
           if (!version) console.warn(`⚠️  Me concerne : version de ${repo} illisible (${JSON.stringify(v)})`);
         } catch (err) {
@@ -232,7 +234,11 @@ export function createStackSecurity({ listContainers, versionProbes = {}, fetchI
 
   const installed = async () => {
     const software = inventory(await listContainers());
-    return Promise.all(software.map(async (s) => (s.version || !versionProbes[s.repo] ? s : { ...s, version: await probeVersion(s.repo) })));
+    return Promise.all(software.map(async (s) => {
+      const probe = versionProbes[s.repo];
+      if (!probe || (s.version && !probe.always)) return s;
+      return { ...s, version: (await probeVersion(s.repo)) ?? s.version };
+    }));
   };
 
   const headers = () => ({

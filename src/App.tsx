@@ -46,7 +46,7 @@ function Dashboard() {
             </div>
           </Section>
 
-          <Section id="medias" eyebrow="Jellyfin · Jellyseerr" title="Médias">
+          <Section id="medias" eyebrow="Jellyfin · Seerr" title="Médias">
             <div className="space-y-5">
               <ContinueWatching />
               <div className="grid grid-cols-1 gap-5 2xl:grid-cols-2">
