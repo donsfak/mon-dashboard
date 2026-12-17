@@ -48,3 +48,6 @@ server/fixtures
 
 # Tests: not needed to run the dashboard
 server/**/*.test.js
+src/**/*.test.ts
+src/**/*.test.tsx
+src/test

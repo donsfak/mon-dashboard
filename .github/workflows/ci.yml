@@ -1,4 +1,4 @@
-# Checks every pull request (Dependabot's included) and every push to main: server tests, lint,
+# Checks every pull request (Dependabot's included) and every push to main: server and interface tests, lint,
 # types and production build, then the Docker image. Read-only: nothing is published or deployed.
 name: CI
 
@@ -28,6 +28,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # Interface: hooks and components in a simulated browser (Vitest + jsdom)
+      - run: npm run test:ui
       - run: npm run lint
       # tsc -b, then vite build
       - run: npm run build
