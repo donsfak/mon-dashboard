@@ -1,0 +1,41 @@
+# Dependabot: pull requests that update the dependencies, checked every Monday.
+# Security fixes come at any time, on their own, whatever the schedule.
+# Each update is a PR to review and test like any other: nothing is merged automatically.
+version: 2
+updates:
+  # npm: minor and patch updates grouped in one PR a week; a major version gets its own PR
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Africa/Abidjan
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(deps)"
+
+  # Base image of the Dockerfile (node:24-alpine)
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Africa/Abidjan
+    commit-message:
+      prefix: "chore(docker)"
+
+  # Images pinned in docker-compose.yml (docker-socket-proxy, ollama, ntfy)
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Africa/Abidjan
+    commit-message:
+      prefix: "chore(docker)"
