@@ -98,6 +98,16 @@ export function affects(installedRaw, { vulnerable_version_range: range, patched
   return constraints.every((c) => satisfies(installed, c)) ? 'affected' : 'not-affected';
 }
 
+// Projects with release channels (FileBrowser Quantum) keep two version lines whose numbers
+// overlap: "2.1.0-stable" came out after "2.1.5-beta". Their advisories give one range per
+// line, so a stable install is only concerned by the ranges that aren't about pre-releases.
+const PRERELEASE = /-(alpha|beta|rc)\b/i;
+export function concerns(installedRaw, { vulnerable_version_range: range, patched_versions: patched }) {
+  if (!/-stable(-slim)?$/i.test(String(installedRaw ?? ''))) return true;
+  const text = `${range ?? ''} ${patched ?? ''}`;
+  return /-stable/i.test(text) || !PRERELEASE.test(text);
+}
+
 // ── Inventory ────────────────────────────────────────────────────────────────
 
 // A pinned tag (ollama:0.40.22) says which version runs; a :latest image tells through its label.
@@ -130,7 +140,8 @@ export function assess(software, advisories, now = Date.now()) {
   const items = advisories
     .filter((a) => (a.published_at ?? '') >= since && a.state !== 'withdrawn' && !a.withdrawn_at)
     .map((a) => {
-      const vulns = a.vulnerabilities?.length ? a.vulnerabilities : [{}];
+      const all = a.vulnerabilities?.length ? a.vulnerabilities : [{}];
+      const vulns = all.filter((v) => concerns(software.version, v));
       const statuses = vulns.map((v) => affects(software.version, v));
       const status = statuses.includes('affected') ? 'affected' : statuses.includes('unknown') ? 'unknown' : 'not-affected';
       return {
@@ -139,8 +150,8 @@ export function assess(software, advisories, now = Date.now()) {
         severity: a.severity ?? 'unknown',
         published: a.published_at?.slice(0, 10) ?? null,
         url: a.html_url,
-        range: vulns[0].vulnerable_version_range ?? null,
-        fixedIn: vulns[0].patched_versions || null,
+        range: (vulns[0] ?? all[0]).vulnerable_version_range ?? null,
+        fixedIn: (vulns[0] ?? all[0]).patched_versions || null,
         status
       };
     })
