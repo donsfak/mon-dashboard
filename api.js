@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import Docker from 'dockerode';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -151,7 +151,7 @@ app.use(helmet({
 // ── Rate limiting — generous for personal use (200 req/min per IP) ─────────────
 app.use('/api/', rateLimit({
   windowMs: 60 * 1000,
-  max: 200,
+  limit: 200,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please slow down.' }
