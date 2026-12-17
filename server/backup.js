@@ -27,13 +27,22 @@ export async function backupState({ dataDir, backupDir, keep = 14, now = new Dat
   return { target, files, pruned };
 }
 
-export function startDailyBackup({ dataDir, backupDir = process.env.BACKUP_DIR, keep = Number(process.env.BACKUP_KEEP_DAYS) || 14 }) {
+export function startDailyBackup({ dataDir, backupDir = process.env.BACKUP_DIR, keep = Number(process.env.BACKUP_KEEP_DAYS) || 14, now = Date.now }) {
   if (!backupDir) return null;
+  // For the alerts (server/alerts.js): a backup that keeps failing must not go unnoticed
+  const status = { startedAt: now(), lastSuccessAt: null, lastError: null };
   const run = () => backupState({ dataDir, backupDir, keep })
-    .then(({ target, files, pruned }) => console.log(`💾 Sauvegarde : ${files.length} fichier(s) → ${target}${pruned.length ? ` (${pruned.length} jour(s) ancien(s) supprimé(s))` : ''}`))
-    .catch((err) => console.error(`❌ Sauvegarde de l'état — ${err.message}`));
+    .then(({ target, files, pruned }) => {
+      status.lastSuccessAt = now();
+      status.lastError = null;
+      console.log(`💾 Sauvegarde : ${files.length} fichier(s) → ${target}${pruned.length ? ` (${pruned.length} jour(s) ancien(s) supprimé(s))` : ''}`);
+    })
+    .catch((err) => {
+      status.lastError = err.message;
+      console.error(`❌ Sauvegarde de l'état — ${err.message}`);
+    });
   // Once shortly after start (a deploy is a good moment), then every day
   setTimeout(run, 30_000).unref();
   setInterval(run, DAY_MS).unref();
-  return { run };
+  return { run, status: () => ({ ...status }) };
 }

@@ -11,6 +11,8 @@ import { readFile, writeFile, rename } from 'fs/promises';
 
 const CONFIRM_CHECKS = 2;
 const DISK_FULL_PERCENT = 90;
+// Backups run daily: none for longer than this means they fail (or never ran since the start)
+const BACKUP_LATE_MS = 26 * 60 * 60 * 1000;
 
 // Sources whose route answers 400 when not configured (ignored) and anything else but 200 when
 // down. Tailscale and Real-Debrid come from /system/status, which already waits 3 min.
@@ -25,8 +27,9 @@ const SOURCES = [
 const UPDATE_NAMES = { sonarr: 'Sonarr', radarr: 'Radarr', prowlarr: 'Prowlarr', jellyfin: 'Jellyfin' };
 
 // snapshot: { <source>: { status, data } } for docker, jellyfin, seerr, qbittorrent, gmail,
-// status, resources, updates (status 0 = no answer). Returns [{ id, level, title, detail }].
-export function evaluate(snap) {
+// status, resources, updates (status 0 = no answer), and backup: { startedAt, lastSuccessAt,
+// lastError } when backups are on. Returns [{ id, level, title, detail }].
+export function evaluate(snap, now = Date.now()) {
   const alerts = [];
   const add = (id, level, title, detail) => alerts.push({ id, level, title, detail });
 
@@ -56,6 +59,12 @@ export function evaluate(snap) {
     if (disk.percent >= DISK_FULL_PERCENT) {
       add(`disk-${disk.path}`, 'warn', `Disque ${disk.label} plein à ${disk.percent} %`, `${disk.usedGb} / ${disk.totalGb} Go utilisés`);
     }
+  }
+
+  const backup = snap.backup;
+  if (backup && now - (backup.lastSuccessAt ?? backup.startedAt) > BACKUP_LATE_MS) {
+    add('backup', 'error', 'Sauvegarde de la Veille en échec',
+      backup.lastError ? `Dernière erreur : ${backup.lastError}` : 'Aucune sauvegarde réussie depuis plus de 26 h.');
   }
 
   for (const [key, u] of Object.entries(snap.updates?.data ?? {})) {
@@ -129,6 +138,7 @@ export function startAlertMonitor({
   topic = process.env.NTFY_TOPIC || 'mediahub',
   dataDir,
   intervalMs = 60_000,
+  backupStatus = () => null,            // () => status of server/backup.js, null when off
   fetchImpl = fetch
 }) {
   if (!ntfyUrl) return null;
@@ -157,7 +167,7 @@ export function startAlertMonitor({
         return [key, { status: 0, data: null }];   // no answer: not enough to call a service down
       }
     }));
-    return Object.fromEntries(entries);
+    return { ...Object.fromEntries(entries), backup: backupStatus() };
   };
 
   const publish = (message) => fetchImpl(ntfyUrl, {

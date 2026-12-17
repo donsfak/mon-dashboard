@@ -1392,9 +1392,9 @@ server.listen(PORT, HOST, () => {
 ╚════════════════════════════════════════════╝
   `);
   // Push alerts to the phone (ntfy), from the same API the page uses — off without NTFY_URL
-  startAlertMonitor({ apiBase: `http://127.0.0.1:${PORT}/api`, cookie: internalSessionCookie, dataDir: DATA_DIR });
   // Daily copy of the Veille's state out of the Docker volume — off without BACKUP_DIR
-  startDailyBackup({ dataDir: DATA_DIR });
+  const backup = startDailyBackup({ dataDir: DATA_DIR });
+  startAlertMonitor({ apiBase: `http://127.0.0.1:${PORT}/api`, cookie: internalSessionCookie, dataDir: DATA_DIR, backupStatus: () => backup?.status() ?? null });
 });
 
 process.on('SIGTERM', () => {

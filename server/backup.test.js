@@ -42,3 +42,26 @@ test('keeps the last days only, and leaves other folders alone', async () => {
   }
   assert.deepEqual((await readdir(backupDir)).sort(), ['2026-12-03', '2026-12-04', '2026-12-05', 'manual-before-upgrade']);
 });
+
+test('the daily run reports its last success and error, for the alerts', async () => {
+  const { dataDir, backupDir } = await setup();
+  let clock = 1_000;
+  const quiet = [console.log, console.error];
+  console.log = () => {}; console.error = () => {};
+  try {
+    const { startDailyBackup } = await import('./backup.js');
+    const ok = startDailyBackup({ dataDir, backupDir, now: () => clock });
+    assert.deepEqual(ok.status(), { startedAt: 1_000, lastSuccessAt: null, lastError: null });
+    clock = 2_000;
+    await ok.run();
+    assert.deepEqual(ok.status(), { startedAt: 1_000, lastSuccessAt: 2_000, lastError: null });
+
+    const broken = startDailyBackup({ dataDir: path.join(dataDir, 'missing'), backupDir, now: () => clock });
+    await broken.run();
+    assert.equal(broken.status().lastSuccessAt, null);
+    assert.match(broken.status().lastError, /ENOENT/);
+    assert.equal(startDailyBackup({ dataDir, backupDir: '' }), null);
+  } finally {
+    [console.log, console.error] = quiet;
+  }
+});
