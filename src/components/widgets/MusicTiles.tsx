@@ -25,7 +25,7 @@ function Cover({ track, size }: { track: SpotifyTrack | null; size: 'lg' | 'sm' 
   return track?.image ? (
     <img src={track.image} alt="" loading="lazy" className={`${box} shrink-0 object-cover shadow-lg shadow-black/40 ring-1 ring-white/10`} />
   ) : (
-    <div className={`${box} grid shrink-0 place-items-center bg-gradient-to-br from-emerald-500/20 to-violet-500/20 ring-1 ring-white/10`}>
+    <div className={`${box} grid shrink-0 place-items-center bg-linear-to-br/srgb from-emerald-500/20 to-violet-500/20 ring-1 ring-white/10`}>
       <Disc3 className={size === 'lg' ? 'h-10 w-10 text-emerald-300/70' : 'h-5 w-5 text-emerald-300/70'} aria-hidden />
     </div>
   );
@@ -77,8 +77,8 @@ export function NowPlayingTile({ className = '' }: { className?: string }) {
           {/* The album cover fills the tile… */}
           <img src={cover} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
           {/* Darker on the left where the text sits, the cover shows through on the right */}
-          <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/85 via-black/60 to-black/15" />
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/50 to-transparent" />
+          <div aria-hidden className="pointer-events-none absolute inset-0 bg-linear-to-r/srgb from-black/85 via-black/60 to-black/15" />
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t/srgb from-black/50 to-transparent" />
           {/* …and paints its border */}
           <div aria-hidden className="image-border" style={{ backgroundImage: `url("${cover}")` }} />
         </>
@@ -115,7 +115,7 @@ export function NowPlayingTile({ className = '' }: { className?: string }) {
             {live && (
               <div className="mt-4">
                 <div className="h-1.5 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100} aria-label="Progression">
-                  <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-[width] duration-1000 ease-linear" style={{ width: `${percent}%` }} />
+                  <div className="h-full rounded-full bg-linear-to-r/srgb from-emerald-400 to-cyan-400 transition-[width] duration-1000 ease-linear" style={{ width: `${percent}%` }} />
                 </div>
                 <div className="mt-1 flex justify-between text-xs tabular-nums text-slate-500">
                   <span>{mmss(progress)}</span>

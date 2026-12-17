@@ -26,16 +26,16 @@ export function PosterCard({ poster, title, subtitle, topLeft, topRight, progres
             className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04] motion-reduce:transition-none"
           />
         ) : (
-          <div className="absolute inset-0 grid place-items-center bg-gradient-to-br from-slate-800 to-slate-900">
+          <div className="absolute inset-0 grid place-items-center bg-linear-to-br/srgb from-slate-800 to-slate-900">
             <Film className="h-8 w-8 text-slate-600" aria-hidden />
           </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
+        <div className="absolute inset-0 bg-linear-to-t/srgb from-black/80 via-black/10 to-transparent" />
         {topLeft && <div className="absolute left-2 top-2">{topLeft}</div>}
         {topRight && <div className="absolute right-2 top-2">{topRight}</div>}
         {progress != null && progress > 0 && (
           <div className="absolute inset-x-2.5 bottom-2.5 h-1.5 overflow-hidden rounded-full bg-snow/20">
-            <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-violet-400" style={{ width: `${progress}%` }} />
+            <div className="h-full rounded-full bg-linear-to-r/srgb from-cyan-400 to-violet-400" style={{ width: `${progress}%` }} />
           </div>
         )}
       </div>
@@ -49,7 +49,7 @@ export function PosterCard({ poster, title, subtitle, topLeft, topRight, progres
 
 export function Badge({ children, className }: { children: ReactNode; className: string }) {
   return (
-    <span className={`rounded-md px-1.5 py-0.5 text-2xs font-bold uppercase tracking-wider shadow-sm backdrop-blur ${className}`}>
+    <span className={`rounded-md px-1.5 py-0.5 text-2xs font-bold uppercase tracking-wider shadow-xs backdrop-blur-sm ${className}`}>
       {children}
     </span>
   );

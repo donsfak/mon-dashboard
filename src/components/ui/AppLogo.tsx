@@ -5,7 +5,7 @@ export function LogoChip({ src, size = 'lg' }: { src: string; size?: 'md' | 'lg'
   const box = size === 'lg' ? 'h-12 w-12 rounded-2xl' : 'h-9 w-9 rounded-xl';
   const img = size === 'lg' ? 'h-7 w-7' : 'h-5 w-5';
   return (
-    <span className={`grid shrink-0 place-items-center bg-surface-2 shadow-sm ring-1 ring-inset ring-white/10 backdrop-blur ${box}`}>
+    <span className={`grid shrink-0 place-items-center bg-surface-2 shadow-xs ring-1 ring-inset ring-white/10 backdrop-blur-sm ${box}`}>
       <img src={src} alt="" className={`${img} object-contain`} />
     </span>
   );

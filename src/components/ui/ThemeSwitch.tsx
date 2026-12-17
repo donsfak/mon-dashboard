@@ -18,7 +18,7 @@ export function ThemeSwitch({ className = '' }: { className?: string }) {
     >
       <span
         aria-hidden
-        className={`absolute left-0.5 top-0.5 h-[22px] w-[22px] rounded-full bg-gradient-to-br shadow-md transition-transform duration-300 ease-out motion-reduce:transition-none ${
+        className={`absolute left-0.5 top-0.5 h-[22px] w-[22px] rounded-full bg-linear-to-br/srgb shadow-md transition-transform duration-300 ease-out motion-reduce:transition-none ${
           dark ? 'translate-x-6 from-violet-500 to-cyan-500 shadow-violet-500/30' : 'translate-x-0 from-amber-300 to-orange-400 shadow-amber-500/30'
         }`}
       />

@@ -26,7 +26,7 @@ export function IconChip({ icon: Icon, accent = 'cyan', size = 'md' }: { icon: L
   const box = size === 'lg' ? 'h-12 w-12 rounded-2xl' : 'h-9 w-9 rounded-xl';
   const glyph = size === 'lg' ? 'h-5 w-5' : 'h-[18px] w-[18px]';
   return (
-    <span className={`grid shrink-0 place-items-center bg-gradient-to-br ring-1 ring-inset ${box} ${accents[accent]}`}>
+    <span className={`grid shrink-0 place-items-center bg-linear-to-br/srgb ring-1 ring-inset ${box} ${accents[accent]}`}>
       <Icon className={glyph} aria-hidden />
     </span>
   );

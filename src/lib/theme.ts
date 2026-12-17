@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 
 export type Theme = 'light' | 'dark';
 
-// Browser bar colour: the page background, read from its token (--c-bg in tailwind.config.js)
+// Browser bar colour: the page background, read from its token (--c-bg in src/index.css)
 // once the new theme applies, so the two can't drift apart
 const themeColor = () => `rgb(${getComputedStyle(document.documentElement).getPropertyValue('--c-bg').trim()})`;
 

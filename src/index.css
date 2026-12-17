@@ -1,8 +1,113 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
 
-/* Theme surfaces that aren't Tailwind colors (see tailwind.config.js for the palette) */
+/*
+  Theming. Components use plain Tailwind colors (text-slate-400, bg-violet-500/20…), which resolve
+  to CSS variables: the light theme (html[data-theme="light"]) and .theme-dark (content over images)
+  remap the variables, never the classes. `white` is the foreground ink; `snow` is pure white
+  (text on gradients). Light theme: slate mirrors around 500, pale accent shades darken to stay
+  readable on white.
+
+  The --c-* values are Tailwind 3's palette (hex, converted to "r g b"), kept as they were when the
+  dashboard moved to Tailwind 4, whose default palette (OKLCH) is slightly different. @theme inline:
+  utilities read var(--c-…) where they apply, so a .theme-dark subtree gets its own values.
+*/
+@layer base {
+  :root {
+    --c-bg: 5 7 13;
+    --c-ink: 255 255 255;
+    --c-slate-50: 248 250 252; --c-slate-100: 241 245 249; --c-slate-200: 226 232 240; --c-slate-300: 203 213 225; --c-slate-400: 148 163 184; --c-slate-500: 100 116 139; --c-slate-600: 71 85 105; --c-slate-700: 51 65 85; --c-slate-800: 30 41 59; --c-slate-900: 15 23 42; --c-slate-950: 2 6 23;
+    --c-cyan-50: 236 254 255; --c-cyan-100: 207 250 254; --c-cyan-200: 165 243 252; --c-cyan-300: 103 232 249; --c-cyan-400: 34 211 238; --c-cyan-500: 6 182 212; --c-cyan-600: 8 145 178; --c-cyan-700: 14 116 144; --c-cyan-800: 21 94 117; --c-cyan-900: 22 78 99; --c-cyan-950: 8 51 68;
+    --c-violet-50: 245 243 255; --c-violet-100: 237 233 254; --c-violet-200: 221 214 254; --c-violet-300: 196 181 253; --c-violet-400: 167 139 250; --c-violet-500: 139 92 246; --c-violet-600: 124 58 237; --c-violet-700: 109 40 217; --c-violet-800: 91 33 182; --c-violet-900: 76 29 149; --c-violet-950: 46 16 101;
+    --c-rose-50: 255 241 242; --c-rose-100: 255 228 230; --c-rose-200: 254 205 211; --c-rose-300: 253 164 175; --c-rose-400: 251 113 133; --c-rose-500: 244 63 94; --c-rose-600: 225 29 72; --c-rose-700: 190 18 60; --c-rose-800: 159 18 57; --c-rose-900: 136 19 55; --c-rose-950: 76 5 25;
+    --c-amber-50: 255 251 235; --c-amber-100: 254 243 199; --c-amber-200: 253 230 138; --c-amber-300: 252 211 77; --c-amber-400: 251 191 36; --c-amber-500: 245 158 11; --c-amber-600: 217 119 6; --c-amber-700: 180 83 9; --c-amber-800: 146 64 14; --c-amber-900: 120 53 15; --c-amber-950: 69 26 3;
+    --c-emerald-50: 236 253 245; --c-emerald-100: 209 250 229; --c-emerald-200: 167 243 208; --c-emerald-300: 110 231 183; --c-emerald-400: 52 211 153; --c-emerald-500: 16 185 129; --c-emerald-600: 5 150 105; --c-emerald-700: 4 120 87; --c-emerald-800: 6 95 70; --c-emerald-900: 6 78 59; --c-emerald-950: 2 44 34;
+    --c-orange-50: 255 247 237; --c-orange-100: 255 237 213; --c-orange-200: 254 215 170; --c-orange-300: 253 186 116; --c-orange-400: 251 146 60; --c-orange-500: 249 115 22; --c-orange-600: 234 88 12; --c-orange-700: 194 65 12; --c-orange-800: 154 52 18; --c-orange-900: 124 45 18; --c-orange-950: 67 20 7;
+    --c-sky-50: 240 249 255; --c-sky-100: 224 242 254; --c-sky-200: 186 230 253; --c-sky-300: 125 211 252; --c-sky-400: 56 189 248; --c-sky-500: 14 165 233; --c-sky-600: 2 132 199; --c-sky-700: 3 105 161; --c-sky-800: 7 89 133; --c-sky-900: 12 74 110; --c-sky-950: 8 47 73;
+  }
+  :root[data-theme='light'] {
+    --c-bg: 241 244 250;
+    --c-ink: 15 23 42;
+    --c-slate-50: 2 6 23; --c-slate-100: 15 23 42; --c-slate-200: 30 41 59; --c-slate-300: 51 65 85; --c-slate-400: 71 85 105; --c-slate-500: 100 116 139; --c-slate-600: 148 163 184; --c-slate-700: 203 213 225; --c-slate-800: 226 232 240; --c-slate-900: 241 245 249; --c-slate-950: 248 250 252;
+    --c-cyan-50: 236 254 255; --c-cyan-100: 21 94 117; --c-cyan-200: 21 94 117; --c-cyan-300: 14 116 144; --c-cyan-400: 8 145 178; --c-cyan-500: 6 182 212; --c-cyan-600: 8 145 178; --c-cyan-700: 14 116 144; --c-cyan-800: 21 94 117; --c-cyan-900: 22 78 99; --c-cyan-950: 8 51 68;
+    --c-violet-50: 245 243 255; --c-violet-100: 91 33 182; --c-violet-200: 91 33 182; --c-violet-300: 109 40 217; --c-violet-400: 124 58 237; --c-violet-500: 139 92 246; --c-violet-600: 124 58 237; --c-violet-700: 109 40 217; --c-violet-800: 91 33 182; --c-violet-900: 76 29 149; --c-violet-950: 46 16 101;
+    --c-rose-50: 255 241 242; --c-rose-100: 159 18 57; --c-rose-200: 159 18 57; --c-rose-300: 190 18 60; --c-rose-400: 225 29 72; --c-rose-500: 244 63 94; --c-rose-600: 225 29 72; --c-rose-700: 190 18 60; --c-rose-800: 159 18 57; --c-rose-900: 136 19 55; --c-rose-950: 76 5 25;
+    --c-amber-50: 255 251 235; --c-amber-100: 146 64 14; --c-amber-200: 146 64 14; --c-amber-300: 180 83 9; --c-amber-400: 217 119 6; --c-amber-500: 245 158 11; --c-amber-600: 217 119 6; --c-amber-700: 180 83 9; --c-amber-800: 146 64 14; --c-amber-900: 120 53 15; --c-amber-950: 69 26 3;
+    --c-emerald-50: 236 253 245; --c-emerald-100: 6 95 70; --c-emerald-200: 6 95 70; --c-emerald-300: 4 120 87; --c-emerald-400: 5 150 105; --c-emerald-500: 16 185 129; --c-emerald-600: 5 150 105; --c-emerald-700: 4 120 87; --c-emerald-800: 6 95 70; --c-emerald-900: 6 78 59; --c-emerald-950: 2 44 34;
+    --c-orange-50: 255 247 237; --c-orange-100: 154 52 18; --c-orange-200: 154 52 18; --c-orange-300: 194 65 12; --c-orange-400: 234 88 12; --c-orange-500: 249 115 22; --c-orange-600: 234 88 12; --c-orange-700: 194 65 12; --c-orange-800: 154 52 18; --c-orange-900: 124 45 18; --c-orange-950: 67 20 7;
+    --c-sky-50: 240 249 255; --c-sky-100: 7 89 133; --c-sky-200: 7 89 133; --c-sky-300: 3 105 161; --c-sky-400: 2 132 199; --c-sky-500: 14 165 233; --c-sky-600: 2 132 199; --c-sky-700: 3 105 161; --c-sky-800: 7 89 133; --c-sky-900: 12 74 110; --c-sky-950: 8 47 73;
+  }
+  .theme-dark {
+    --c-ink: 255 255 255;
+    --c-slate-50: 248 250 252; --c-slate-100: 241 245 249; --c-slate-200: 226 232 240; --c-slate-300: 203 213 225; --c-slate-400: 148 163 184; --c-slate-500: 100 116 139; --c-slate-600: 71 85 105; --c-slate-700: 51 65 85; --c-slate-800: 30 41 59; --c-slate-900: 15 23 42; --c-slate-950: 2 6 23;
+    --c-cyan-50: 236 254 255; --c-cyan-100: 207 250 254; --c-cyan-200: 165 243 252; --c-cyan-300: 103 232 249; --c-cyan-400: 34 211 238; --c-cyan-500: 6 182 212; --c-cyan-600: 8 145 178; --c-cyan-700: 14 116 144; --c-cyan-800: 21 94 117; --c-cyan-900: 22 78 99; --c-cyan-950: 8 51 68;
+    --c-violet-50: 245 243 255; --c-violet-100: 237 233 254; --c-violet-200: 221 214 254; --c-violet-300: 196 181 253; --c-violet-400: 167 139 250; --c-violet-500: 139 92 246; --c-violet-600: 124 58 237; --c-violet-700: 109 40 217; --c-violet-800: 91 33 182; --c-violet-900: 76 29 149; --c-violet-950: 46 16 101;
+    --c-rose-50: 255 241 242; --c-rose-100: 255 228 230; --c-rose-200: 254 205 211; --c-rose-300: 253 164 175; --c-rose-400: 251 113 133; --c-rose-500: 244 63 94; --c-rose-600: 225 29 72; --c-rose-700: 190 18 60; --c-rose-800: 159 18 57; --c-rose-900: 136 19 55; --c-rose-950: 76 5 25;
+    --c-amber-50: 255 251 235; --c-amber-100: 254 243 199; --c-amber-200: 253 230 138; --c-amber-300: 252 211 77; --c-amber-400: 251 191 36; --c-amber-500: 245 158 11; --c-amber-600: 217 119 6; --c-amber-700: 180 83 9; --c-amber-800: 146 64 14; --c-amber-900: 120 53 15; --c-amber-950: 69 26 3;
+    --c-emerald-50: 236 253 245; --c-emerald-100: 209 250 229; --c-emerald-200: 167 243 208; --c-emerald-300: 110 231 183; --c-emerald-400: 52 211 153; --c-emerald-500: 16 185 129; --c-emerald-600: 5 150 105; --c-emerald-700: 4 120 87; --c-emerald-800: 6 95 70; --c-emerald-900: 6 78 59; --c-emerald-950: 2 44 34;
+    --c-orange-50: 255 247 237; --c-orange-100: 255 237 213; --c-orange-200: 254 215 170; --c-orange-300: 253 186 116; --c-orange-400: 251 146 60; --c-orange-500: 249 115 22; --c-orange-600: 234 88 12; --c-orange-700: 194 65 12; --c-orange-800: 154 52 18; --c-orange-900: 124 45 18; --c-orange-950: 67 20 7;
+    --c-sky-50: 240 249 255; --c-sky-100: 224 242 254; --c-sky-200: 186 230 253; --c-sky-300: 125 211 252; --c-sky-400: 56 189 248; --c-sky-500: 14 165 233; --c-sky-600: 2 132 199; --c-sky-700: 3 105 161; --c-sky-800: 7 89 133; --c-sky-900: 12 74 110; --c-sky-950: 8 47 73;
+  }
+}
+
+@theme inline {
+  --color-background: rgb(var(--c-bg));
+  --color-white: rgb(var(--c-ink));
+  --color-snow: #ffffff;
+  --color-fuchsia-500: #d946ef;
+  --color-slate-50: rgb(var(--c-slate-50)); --color-slate-100: rgb(var(--c-slate-100)); --color-slate-200: rgb(var(--c-slate-200)); --color-slate-300: rgb(var(--c-slate-300)); --color-slate-400: rgb(var(--c-slate-400)); --color-slate-500: rgb(var(--c-slate-500)); --color-slate-600: rgb(var(--c-slate-600)); --color-slate-700: rgb(var(--c-slate-700)); --color-slate-800: rgb(var(--c-slate-800)); --color-slate-900: rgb(var(--c-slate-900)); --color-slate-950: rgb(var(--c-slate-950));
+  --color-cyan-50: rgb(var(--c-cyan-50)); --color-cyan-100: rgb(var(--c-cyan-100)); --color-cyan-200: rgb(var(--c-cyan-200)); --color-cyan-300: rgb(var(--c-cyan-300)); --color-cyan-400: rgb(var(--c-cyan-400)); --color-cyan-500: rgb(var(--c-cyan-500)); --color-cyan-600: rgb(var(--c-cyan-600)); --color-cyan-700: rgb(var(--c-cyan-700)); --color-cyan-800: rgb(var(--c-cyan-800)); --color-cyan-900: rgb(var(--c-cyan-900)); --color-cyan-950: rgb(var(--c-cyan-950));
+  --color-violet-50: rgb(var(--c-violet-50)); --color-violet-100: rgb(var(--c-violet-100)); --color-violet-200: rgb(var(--c-violet-200)); --color-violet-300: rgb(var(--c-violet-300)); --color-violet-400: rgb(var(--c-violet-400)); --color-violet-500: rgb(var(--c-violet-500)); --color-violet-600: rgb(var(--c-violet-600)); --color-violet-700: rgb(var(--c-violet-700)); --color-violet-800: rgb(var(--c-violet-800)); --color-violet-900: rgb(var(--c-violet-900)); --color-violet-950: rgb(var(--c-violet-950));
+  --color-rose-50: rgb(var(--c-rose-50)); --color-rose-100: rgb(var(--c-rose-100)); --color-rose-200: rgb(var(--c-rose-200)); --color-rose-300: rgb(var(--c-rose-300)); --color-rose-400: rgb(var(--c-rose-400)); --color-rose-500: rgb(var(--c-rose-500)); --color-rose-600: rgb(var(--c-rose-600)); --color-rose-700: rgb(var(--c-rose-700)); --color-rose-800: rgb(var(--c-rose-800)); --color-rose-900: rgb(var(--c-rose-900)); --color-rose-950: rgb(var(--c-rose-950));
+  --color-amber-50: rgb(var(--c-amber-50)); --color-amber-100: rgb(var(--c-amber-100)); --color-amber-200: rgb(var(--c-amber-200)); --color-amber-300: rgb(var(--c-amber-300)); --color-amber-400: rgb(var(--c-amber-400)); --color-amber-500: rgb(var(--c-amber-500)); --color-amber-600: rgb(var(--c-amber-600)); --color-amber-700: rgb(var(--c-amber-700)); --color-amber-800: rgb(var(--c-amber-800)); --color-amber-900: rgb(var(--c-amber-900)); --color-amber-950: rgb(var(--c-amber-950));
+  --color-emerald-50: rgb(var(--c-emerald-50)); --color-emerald-100: rgb(var(--c-emerald-100)); --color-emerald-200: rgb(var(--c-emerald-200)); --color-emerald-300: rgb(var(--c-emerald-300)); --color-emerald-400: rgb(var(--c-emerald-400)); --color-emerald-500: rgb(var(--c-emerald-500)); --color-emerald-600: rgb(var(--c-emerald-600)); --color-emerald-700: rgb(var(--c-emerald-700)); --color-emerald-800: rgb(var(--c-emerald-800)); --color-emerald-900: rgb(var(--c-emerald-900)); --color-emerald-950: rgb(var(--c-emerald-950));
+  --color-orange-50: rgb(var(--c-orange-50)); --color-orange-100: rgb(var(--c-orange-100)); --color-orange-200: rgb(var(--c-orange-200)); --color-orange-300: rgb(var(--c-orange-300)); --color-orange-400: rgb(var(--c-orange-400)); --color-orange-500: rgb(var(--c-orange-500)); --color-orange-600: rgb(var(--c-orange-600)); --color-orange-700: rgb(var(--c-orange-700)); --color-orange-800: rgb(var(--c-orange-800)); --color-orange-900: rgb(var(--c-orange-900)); --color-orange-950: rgb(var(--c-orange-950));
+  --color-sky-50: rgb(var(--c-sky-50)); --color-sky-100: rgb(var(--c-sky-100)); --color-sky-200: rgb(var(--c-sky-200)); --color-sky-300: rgb(var(--c-sky-300)); --color-sky-400: rgb(var(--c-sky-400)); --color-sky-500: rgb(var(--c-sky-500)); --color-sky-600: rgb(var(--c-sky-600)); --color-sky-700: rgb(var(--c-sky-700)); --color-sky-800: rgb(var(--c-sky-800)); --color-sky-900: rgb(var(--c-sky-900)); --color-sky-950: rgb(var(--c-sky-950));
+  --color-surface-1: rgb(var(--c-ink) / 0.03);
+  --color-surface-2: rgb(var(--c-ink) / 0.06);
+  --color-line: rgb(var(--c-ink) / 0.06);
+  --color-line-strong: rgb(var(--c-ink) / 0.1);
+}
+
+@theme {
+  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-display: Sora, Inter, ui-sans-serif, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  /* Tailwind 3's line heights: fixed lengths, which a smaller text inside inherits as they are
+     (Tailwind 4's are ratios, so a badge inside text-sm got a tighter line) */
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl--line-height: 2.5rem;
+}
+
+/* Captions, badges, fine print under a figure. The size only: the line height stays the
+   surrounding one (a --text-2xs theme size would reset it to "normal") */
+@utility text-2xs {
+  font-size: 0.6875rem;
+}
+
+/* Tailwind 3's defaults that Tailwind 4 changed, kept so the dashboard looks the same */
+@layer base {
+  /* Buttons had a pointer cursor */
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+  /* A border without a color class was gray-200, not the text color */
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: #e5e7eb;
+  }
+}
+
+/* Theme surfaces that aren't Tailwind colors (the palette is above) */
 :root {
   --surface: 255 255 255 / 0.035;
   --surface-strong: 255 255 255 / 0.06;
@@ -65,7 +170,7 @@
   }
 
   :focus-visible {
-    @apply outline-none ring-2 ring-violet-400/70 ring-offset-2 ring-offset-background;
+    @apply outline-hidden ring-2 ring-violet-400/70 ring-offset-2 ring-offset-background;
   }
 
   section[id] {
@@ -104,12 +209,6 @@
   .text-on-image {
     text-shadow: 0 1px 2px rgb(0 0 0 / 0.65), 0 0 18px rgb(0 0 0 / 0.55);
   }
-  /* Muted greys vanish on busy covers: lift secondary text */
-  .text-on-image .eyebrow,
-  .text-on-image .text-slate-400,
-  .text-on-image .text-slate-500 {
-    color: rgb(var(--c-slate-200));
-  }
 
   /* Border painted with an image (set background-image inline), e.g. an album cover */
   .image-border {
@@ -142,7 +241,7 @@
   }
 
   .text-gradient {
-    @apply bg-gradient-to-br from-white via-white to-violet-300 bg-clip-text text-transparent;
+    @apply bg-linear-to-br/srgb from-white via-white to-violet-300 bg-clip-text text-transparent;
   }
 
   /* Segmented control (filters) */
@@ -153,7 +252,7 @@
     @apply rounded-full px-3 py-1 text-xs font-medium text-slate-400 transition-colors hover:text-slate-200;
   }
   .segmented > button[aria-selected='true'] {
-    @apply bg-white/10 text-white shadow-sm;
+    @apply bg-white/10 text-white shadow-xs;
   }
 
   /* Horizontal media rail with soft fade at the edges */
@@ -164,6 +263,16 @@
   }
   .rail > * {
     @apply snap-start;
+  }
+}
+
+/* Muted greys vanish on busy covers: lift secondary text. It overrides text-slate-* classes,
+   so it sits in the utilities layer (a components rule can't beat a utility in Tailwind 4) */
+@layer utilities {
+  .text-on-image .eyebrow,
+  .text-on-image .text-slate-400,
+  .text-on-image .text-slate-500 {
+    color: rgb(var(--c-slate-200));
   }
 }
 
