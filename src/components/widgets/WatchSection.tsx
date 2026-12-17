@@ -8,7 +8,7 @@ import { API_BASE, UNAUTHORIZED_EVENT } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useNow } from '../../lib/hooks';
 import { OBSIDIAN_FOLDER, OBSIDIAN_GENERAL_FOLDER, OBSIDIAN_MOC, OBSIDIAN_VAULT, THEME_DOT } from '../../config/watch';
-import type { WatchItem, WatchSummary } from '../../types';
+import type { WatchData, WatchItem, WatchSummary } from '../../types';
 import { IconButton } from '../ui/IconButton';
 import { StackSecurity } from './StackSecurity';
 import { EmptyMessage, StateMessage } from '../ui/StateMessage';
@@ -38,6 +38,13 @@ const interleaveBySource = (items: WatchItem[]) => {
   const out: WatchItem[] = [];
   for (let i = 0; out.length < items.length; i++) ranked.forEach((g) => { if (g[i]) out.push(g[i]); });
   return out;
+};
+
+// "Me concerne": news and saved items naming a program installed here, newest first
+const concerning = (data: WatchData) => {
+  const byId = new Map<string, WatchItem>();
+  for (const i of [...data.items, ...data.saved]) if (i.concerns?.length && !byId.has(i.id)) byId.set(i.id, i);
+  return [...byId.values()].sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || ''));
 };
 
 // A scraped paragraph must stay a paragraph: escape what Markdown would read as a heading, quote or list
@@ -174,6 +181,11 @@ function ItemRow({ item, section, read, saved, obsidian, onOpen, onToggleRead, o
         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
           <span className="font-medium text-slate-400">{item.source}</span>
           {item.publishedAt && <span>{ago(item.publishedAt)}</span>}
+          {item.concerns?.length ? (
+            <span className="flex items-center gap-1 rounded-md bg-violet-500/15 px-1.5 py-0.5 text-2xs font-medium text-violet-200 ring-1 ring-inset ring-violet-400/30" title="Cite un logiciel installé sur ce serveur">
+              <ShieldAlert className="h-3 w-3" aria-hidden />Me concerne : {item.concerns.join(', ')}
+            </span>
+          ) : null}
           {obsidian === 'loading' && (
             <span className="flex items-center gap-1 text-violet-300" role="status">
               <Loader2 className="h-3 w-3 animate-spin" aria-hidden />Résumé en cours…
@@ -284,8 +296,8 @@ export function WatchSection() {
     const byTheme = (id: string) => data.items.filter((i) => i.themes.includes(id));
     return [
       { id: 'une', label: 'À la une', icon: Sparkles, items: interleaveBySource(data.items.filter((i) => i.featured)) },
-      // Not articles: the flaws touching the software running here (StackSecurity)
-      { id: 'stack', label: 'Me concerne', icon: ShieldAlert, items: [] as WatchItem[] },
+      // The flaws touching the software running here (StackSecurity), then the news naming it
+      { id: 'stack', label: 'Me concerne', icon: ShieldAlert, items: concerning(data) },
       ...data.themes.map((t) => ({ id: t.id, label: t.label, icon: null, items: byTheme(t.id) })),
       { id: 'saved', label: 'À lire plus tard', icon: Bookmark, items: data.saved }
     ];
@@ -396,12 +408,19 @@ export function WatchSection() {
         })}
       </div>
 
-      {current?.id === 'stack' ? (
+      {current?.id === 'stack' && (
         <Tile className="!p-3 sm:!p-4">
           <StackSecurity stack={stack} />
         </Tile>
-      ) : (
+      )}
+
+      {(current?.id !== 'stack' || current.items.length > 0) && (
         <Tile className="!p-3 sm:!p-4">
+          {current?.id === 'stack' && (
+            <h3 className="mb-1 flex items-center gap-2 px-2 pt-1 text-sm font-semibold text-violet-200">
+              <Rss className="h-4 w-4" aria-hidden />Dans l’actualité
+            </h3>
+          )}
           {/* Toolbar */}
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-2">
             <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-400">

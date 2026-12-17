@@ -1295,10 +1295,28 @@ app.post('/api/spotify/player/:action', async (req, res) => {
 });
 
 // ============= TECH WATCH (Veille) =============
-watchRoutes(app, { dataDir: DATA_DIR });
+// "Me concerne": security advisories of the software running here (server/stack-security.js).
+// Jellyseerr and Portainer images carry no version: their own public status API tells it.
+const PORTAINER_URL = process.env.PORTAINER_URL || 'http://host.docker.internal:9000';
+const statusJson = async (url) => {
+  const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+};
+const stackSecurity = createStackSecurity({
+  listContainers: () => docker.listContainers(),
+  versionProbes: {
+    'fallenbagel/jellyseerr': async () => {
+      const base = process.env.JELLYSEERR_URL?.replace(/\/$/, '');
+      if (!base) throw new Error('JELLYSEERR_URL non configurée');
+      return (await statusJson(`${base}/api/v1/status`)).version;
+    },
+    'portainer/portainer': async () => (await statusJson(`${PORTAINER_URL}/api/system/status`)).Version
+  }
+});
+// News items naming one of these programs are tagged, and listed under "Me concerne"
+watchRoutes(app, { dataDir: DATA_DIR, matchSoftware: () => stackSecurity.matcher() });
 
-// Veille, "Me concerne": security advisories of the software running here (server/stack-security.js)
-const stackSecurity = createStackSecurity({ listContainers: () => docker.listContainers() });
 app.get('/api/watch/stack', async (req, res) => {
   try {
     res.json(await stackSecurity.get());

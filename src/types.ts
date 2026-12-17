@@ -145,6 +145,7 @@ export type WatchItem = {
   commentsUrl?: string;
   language?: string | null;
   savedAt?: string;
+  concerns?: string[];       // installed programs the item names ("Me concerne")
 };
 
 // GET /api/watch/summary/:id — lead paragraphs and images of the item's page, plus the AI
