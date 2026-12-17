@@ -20,6 +20,7 @@ const CATALOG = [
   { image: /(^|\/)fallenbagel\/jellyseerr(:|$)/, repo: 'fallenbagel/jellyseerr', name: 'Jellyseerr' },
   { image: /(^|\/)adguard\/adguardhome(:|$)/, repo: 'AdguardTeam/AdGuardHome', name: 'AdGuard Home' },
   { image: /(^|\/)filebrowser\/filebrowser(:|$)/, repo: 'filebrowser/filebrowser', name: 'File Browser' },
+  { image: /(^|\/)(gtsteffaniak|gtstef)\/filebrowser(:|$)/, repo: 'gtsteffaniak/filebrowser', name: 'FileBrowser Quantum' },
   { image: /flaresolverr\/flaresolverr(:|$)/, repo: 'FlareSolverr/FlareSolverr', name: 'FlareSolverr' },
   { image: /autobrr\/autobrr(:|$)/, repo: 'autobrr/autobrr', name: 'autobrr' },
   { image: /maintainerr\/maintainerr(:|$)/, repo: 'Maintainerr/Maintainerr', name: 'Maintainerr' },
@@ -33,9 +34,10 @@ const CATALOG = [
 // ── Versions ─────────────────────────────────────────────────────────────────
 
 // "v1.6.2-ls366" → { main: [1,6,2], pre: null }; "1.6.4-beta.1" → { main: [1,6,4], pre: ['beta',1] }
-// Packaging suffixes (linuxserver "-ls366", Alpine "-r2") are dropped. null: not a version.
+// Packaging suffixes (linuxserver "-ls366", Alpine "-r2") are dropped, and so is a release channel
+// ("2.1.0-stable", FileBrowser Quantum): it names a release, not a pre-release. null: not a version.
 export function parseVersion(raw) {
-  const s = String(raw ?? '').trim().replace(/^v/i, '').replace(/(-r\d+)?-ls\d+$/i, '').replace(/-r\d+$/i, '');
+  const s = String(raw ?? '').trim().replace(/^v/i, '').replace(/(-r\d+)?-ls\d+$/i, '').replace(/-r\d+$/i, '').replace(/-stable(-slim)?$/i, '');
   const m = s.match(/^(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?$/);
   if (!m) return null;
   const pre = m[2] ? m[2].split('.').map((p) => (/^\d+$/.test(p) ? Number(p) : p)) : null;

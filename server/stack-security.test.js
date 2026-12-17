@@ -11,6 +11,9 @@ test('versions as the containers label them, packaging suffixes dropped', () => 
   assert.deepEqual(v('5.1.4-r2-ls439'), { main: [5, 1, 4], pre: null });
   assert.deepEqual(v('v0.107.71'), { main: [0, 107, 71], pre: null });
   assert.deepEqual(v('1.6.4-beta.1'), { main: [1, 6, 4], pre: ['beta', 1] });
+  assert.deepEqual(v('2.1.0-stable'), { main: [2, 1, 0], pre: null });
+  assert.deepEqual(v('v2.1.0-stable-slim'), { main: [2, 1, 0], pre: null });
+  assert.deepEqual(v('1.4.3-beta'), { main: [1, 4, 3], pre: ['beta'] });
   for (const notAVersion of ['main', 'nightly', 'latest', '', null, '24.04 LTS']) assert.equal(v(notAVersion), null, String(notAVersion));
 });
 
@@ -44,6 +47,11 @@ test('affected or not, on the real cases', () => {
     ['Jellyfin 12.1, "< 12.0"', '12.1', { vulnerable_version_range: '< 12.0', patched_versions: '12.0' }, 'not-affected'],
     ['Portainer 2.45.5, ">= 2.21.4, < 2.45.5"', '2.45.5', { vulnerable_version_range: '>= 2.21.4, < 2.45.5', patched_versions: '2.45.5' }, 'not-affected'],
     ['Portainer 2.20, below the range\'s lower bound', '2.20.0', { vulnerable_version_range: '>= 2.21.4, < 2.45.5', patched_versions: '2.45.5' }, 'not-affected'],
+    ['Quantum 2.1.0-stable, "<= 1.5.1-stable" fixed in 1.5.2-stable', '2.1.0-stable', { vulnerable_version_range: '<= 1.5.1-stable', patched_versions: '>= 1.5.2-stable' }, 'not-affected'],
+    ['Quantum 2.1.0-stable, "<= 1.3.3-stable" fixed in 1.4.3-beta', '2.1.0-stable', { vulnerable_version_range: '<= 1.3.3-stable', patched_versions: '1.4.3-beta' }, 'not-affected'],
+    ['Quantum 1.5.1-stable, "<= 1.5.1-stable"', '1.5.1-stable', { vulnerable_version_range: '<= 1.5.1-stable', patched_versions: '>= 1.5.2-stable' }, 'affected'],
+    ['Quantum 1.3.3-stable, fixed in 1.4.3-beta', '1.3.3-stable', { vulnerable_version_range: '<= 1.3.3-stable', patched_versions: '1.4.3-beta' }, 'affected'],
+    ['a channel is a release: 2.1.0-stable is not below a fix in 2.1.0', '2.1.0-stable', { vulnerable_version_range: '< 2.1.0', patched_versions: '2.1.0' }, 'not-affected'],
     ['version unknown', null, { vulnerable_version_range: '<= 3.5.2' }, 'unknown'],
     ['range unreadable, no fix', '1.0.0', { vulnerable_version_range: 'all versions', patched_versions: null }, 'unknown']
   ];
@@ -56,6 +64,8 @@ test('inventory: the projects behind the running images, with their version', ()
   const list = inventory([
     container('lscr.io/linuxserver/bazarr:latest', 'v1.6.2-ls366', 'bazarr'),
     container('ghcr.io/flaresolverr/flaresolverr:latest', 'v3.5.2', 'flaresolverr'),
+    container('ghcr.io/gtsteffaniak/filebrowser:2.1.0-stable', 'v2.1.0-stable', 'filebrowser-quantum'),
+    container('filebrowser/filebrowser:latest', 'v2.63.23', 'filebrowser'),  // the original project, a different repo
     container('ollama/ollama:0.40.22', '24.04', 'mediahub-ollama'),     // the label is Ubuntu's: the pinned tag wins
     container('ghcr.io/maintainerr/maintainerr:latest', 'main', 'maintainerr'),
     container('postgres:16', null, 'db'),                               // not in the catalog
@@ -63,6 +73,8 @@ test('inventory: the projects behind the running images, with their version', ()
   ]);
   assert.deepEqual(list.map((s) => [s.name, s.repo, s.container, s.version]), [
     ['Bazarr', 'morpheus65535/bazarr', 'bazarr', 'v1.6.2-ls366'],
+    ['File Browser', 'filebrowser/filebrowser', 'filebrowser', 'v2.63.23'],
+    ['FileBrowser Quantum', 'gtsteffaniak/filebrowser', 'filebrowser-quantum', '2.1.0-stable'],
     ['FlareSolverr', 'FlareSolverr/FlareSolverr', 'flaresolverr', 'v3.5.2'],
     ['Maintainerr', 'Maintainerr/Maintainerr', 'maintainerr', null],
     ['Ollama', 'ollama/ollama', 'mediahub-ollama', '0.40.22']
