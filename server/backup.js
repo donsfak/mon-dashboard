@@ -3,7 +3,7 @@
 // KEEP_DAYS kept. Restore: copy a day's files back into the data volume and restart.
 
 import path from 'path';
-import { copyFile, mkdir, readdir, rename, rm } from 'fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'fs/promises';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAY_FOLDER = /^\d{4}-\d{2}-\d{2}$/;
@@ -14,9 +14,10 @@ export async function backupState({ dataDir, backupDir, keep = 14, now = new Dat
   await mkdir(target, { recursive: true });
   const files = (await readdir(dataDir)).filter((f) => f.endsWith('.json'));
   for (const file of files) {
-    // Through a temporary name: a copy cut short never replaces a good one
+    // Through a temporary name: a copy cut short never replaces a good one. Read then written,
+    // not copyFile: that one also copies the file mode, which NTFS (/mnt/Data) refuses (EPERM)
     const tmp = path.join(target, `${file}.tmp`);
-    await copyFile(path.join(dataDir, file), tmp);
+    await writeFile(tmp, await readFile(path.join(dataDir, file)));
     await rename(tmp, path.join(target, file));
   }
   // Oldest days beyond `keep`; other folders in BACKUP_DIR are left alone
