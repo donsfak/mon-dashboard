@@ -80,6 +80,8 @@ docker exec -i mediahub-dashboard sh -c 'cat > /app/data/watch-state.json' < /mn
 docker compose restart dashboard
 ```
 
+Restart right after the copy: until then the server keeps the old state in memory, and an action in the Veille would write it back. A backup that keeps failing raises an alert on the phone after 26 h without a successful one.
+
 ---
 
 ## Stack

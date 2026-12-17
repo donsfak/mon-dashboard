@@ -118,3 +118,17 @@ test('monitor: checks its own API, publishes to ntfy, and a restart sends nothin
 test('monitor: without NTFY_URL nothing starts', () => {
   assert.equal(startAlertMonitor({ apiBase: 'x', cookie: () => '', ntfyUrl: '', dataDir: '/tmp' }), null);
 });
+
+test('evaluate: an alert when no backup succeeded for 26 h, with the last error', () => {
+  const H = 3_600_000;
+  const now = 100 * H;
+  const snap = healthy();
+  snap.backup = { startedAt: now - 30 * H, lastSuccessAt: now - 2 * H, lastError: null };
+  assert.deepEqual(evaluate(snap, now), []);                                   // a recent success
+  snap.backup = { startedAt: now - 10 * H, lastSuccessAt: null, lastError: null };
+  assert.deepEqual(evaluate(snap, now), []);                                   // started 10 h ago: not late yet
+  snap.backup = { startedAt: now - 30 * H, lastSuccessAt: now - 27 * H, lastError: 'EPERM: operation not permitted' };
+  assert.deepEqual(evaluate(snap, now), [{ id: 'backup', level: 'error', title: 'Sauvegarde de la Veille en échec', detail: 'Dernière erreur : EPERM: operation not permitted' }]);
+  snap.backup = null;                                                          // backups off
+  assert.deepEqual(evaluate(snap, now), []);
+});
