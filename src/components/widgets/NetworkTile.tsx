@@ -51,7 +51,7 @@ export function NetworkTile({ className = '' }: { className?: string }) {
                   </span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-                  <div className={`h-full rounded-full bg-gradient-to-r ${toneBar[tone]}`} style={{ width: `${width}%` }} />
+                  <div className={`h-full rounded-full bg-linear-to-r/srgb ${toneBar[tone]}`} style={{ width: `${width}%` }} />
                 </div>
               </li>
             );
@@ -80,7 +80,7 @@ export function NetworkTile({ className = '' }: { className?: string }) {
             type="button"
             onClick={() => void measure()}
             disabled={running}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500/20 to-violet-500/20 py-2.5 text-sm font-medium text-slate-100 ring-1 ring-inset ring-line-strong transition-[filter] hover:brightness-125 disabled:cursor-wait disabled:opacity-70"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r/srgb from-cyan-500/20 to-violet-500/20 py-2.5 text-sm font-medium text-slate-100 ring-1 ring-inset ring-line-strong transition-[filter] hover:brightness-125 disabled:cursor-wait disabled:opacity-70"
           >
             {running ? <><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Test en cours… (~30 s)</> : 'Lancer un speedtest'}
           </button>

@@ -101,7 +101,7 @@ function RequestCard({ r }: { r: SeerrRequest }) {
   return (
     <article className="relative flex h-44 w-[22rem] shrink-0 overflow-hidden rounded-2xl border border-line bg-slate-900/60">
       {r.poster && <img src={r.poster} alt="" aria-hidden loading="lazy" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-md" />}
-      <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/85 to-slate-950/40" />
+      <div className="absolute inset-0 bg-linear-to-r/srgb from-slate-950 via-slate-950/85 to-slate-950/40" />
       <div className="relative flex w-full gap-3 p-3">
         <div className="flex min-w-0 flex-1 flex-col justify-between">
           <div>

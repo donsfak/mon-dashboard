@@ -92,7 +92,7 @@ export function DockerTile({ className = '' }: { className?: string }) {
             role="img"
             aria-label={`${running} actifs, ${degraded} dégradés, ${stopped - degraded} arrêtés`}
           >
-            <span className="rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400" style={{ width: `${pct(running)}%` }} />
+            <span className="rounded-full bg-linear-to-r/srgb from-emerald-400 to-cyan-400" style={{ width: `${pct(running)}%` }} />
             {degraded > 0 && <span className="rounded-full bg-amber-400" style={{ width: `${pct(degraded)}%` }} />}
             {stopped - degraded > 0 && <span className="rounded-full bg-rose-400" style={{ width: `${pct(stopped - degraded)}%` }} />}
           </div>
@@ -114,7 +114,7 @@ export function DockerTile({ className = '' }: { className?: string }) {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Rechercher…"
-                className="w-full rounded-full border border-line-strong bg-surface-1 py-1.5 pl-8 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-violet-400/50 focus:outline-none focus:ring-2 focus:ring-violet-400/25"
+                className="w-full rounded-full border border-line-strong bg-surface-1 py-1.5 pl-8 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-violet-400/50 focus:outline-hidden focus:ring-2 focus:ring-violet-400/25"
               />
             </label>
           </div>
@@ -213,7 +213,7 @@ export function PlatformTile({ className = '' }: { className?: string }) {
         ].map(({ label, value, mono }) => (
           <div key={label} className="well min-w-0 px-3 py-2.5">
             <dt className="text-slate-500">{label}</dt>
-            <dd className={`mt-1 truncate text-sm font-medium ${mono ? 'font-mono text-[13px] text-cyan-300' : 'text-slate-200'}`} title={value}>{value}</dd>
+            <dd className={`mt-1 truncate text-sm font-medium ${mono ? 'font-mono text-cyan-300' : 'text-slate-200'}`} title={value}>{value}</dd>
           </div>
         ))}
       </dl>

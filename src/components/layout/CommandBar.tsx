@@ -51,7 +51,7 @@ function HealthPill({ className = '' }: { className?: string }) {
 function Logo({ compact = false }: { compact?: boolean }) {
   return (
     <a href="#apercu" className="flex shrink-0 items-center gap-3">
-      <span className={`grid place-items-center bg-gradient-to-br from-cyan-400 via-violet-500 to-fuchsia-500 shadow-lg shadow-violet-500/30 ${compact ? 'h-8 w-8 rounded-xl' : 'h-10 w-10 rounded-2xl'}`}>
+      <span className={`grid place-items-center bg-linear-to-br/srgb from-cyan-400 via-violet-500 to-fuchsia-500 shadow-lg shadow-violet-500/30 ${compact ? 'h-8 w-8 rounded-xl' : 'h-10 w-10 rounded-2xl'}`}>
         <LayoutDashboard className={`text-snow ${compact ? 'h-4 w-4' : 'h-5 w-5'}`} aria-hidden />
       </span>
       <span className="leading-tight">
@@ -95,7 +95,7 @@ export function CommandBar() {
                       current ? 'bg-surface-2 text-white' : 'text-slate-400 hover:bg-surface-1 hover:text-slate-200'
                     }`}
                   >
-                    {current && <span aria-hidden className="absolute inset-y-2 left-0 w-1 rounded-full bg-gradient-to-b from-cyan-400 to-violet-500" />}
+                    {current && <span aria-hidden className="absolute inset-y-2 left-0 w-1 rounded-full bg-linear-to-b/srgb from-cyan-400 to-violet-500" />}
                     <Icon className={`h-[18px] w-[18px] ${current ? 'text-violet-300' : ''}`} aria-hidden />
                     {label}
                   </a>
