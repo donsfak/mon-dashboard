@@ -18,7 +18,8 @@ updates:
     commit-message:
       prefix: "chore(deps)"
 
-  # Base image of the Dockerfile (node:24-alpine)
+  # Base image of the Dockerfile (node:24-alpine). Node's major versions are not proposed: odd
+  # ones (25, 27…) are short-lived non-LTS releases; moving to the next LTS is done on purpose
   - package-ecosystem: docker
     directory: /
     schedule:
@@ -26,6 +27,9 @@ updates:
       day: monday
       time: "06:00"
       timezone: Africa/Abidjan
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "chore(docker)"
 
