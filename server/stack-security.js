@@ -111,6 +111,23 @@ export function concerns(installedRaw, { vulnerable_version_range: range, patche
   return /-stable/i.test(text) || !PRERELEASE.test(text);
 }
 
+// Several ranges in one advisory are usually several release lines (Portainer: ">= 2.40.0,
+// < 2.45.2" fixed in 2.45.2, and ">= 2.39.0" with no fix for the old 2.39 LTS). The line the
+// installed version belongs to is the one whose lower bound is the closest below it: only
+// that one decides. A range without a lower bound starts below every other.
+const lowerBound = (v) => (parseRange(v.vulnerable_version_range) ?? [])
+  .filter((c) => c.op === '>=' || c.op === '>')
+  .map((c) => c.v)
+  .sort((x, y) => compareVersions(y, x))[0] ?? null;
+export function branchOf(installedRaw, vulns) {
+  const installed = parseVersion(installedRaw);
+  if (!installed || vulns.length < 2) return vulns;
+  const lines = vulns.map((v) => ({ v, lower: lowerBound(v) })).filter((l) => !l.lower || compareVersions(installed, l.lower) >= 0);
+  if (!lines.length) return vulns;
+  const closest = lines.map((l) => l.lower).reduce((x, y) => (!x ? y : !y ? x : compareVersions(x, y) >= 0 ? x : y));
+  return lines.filter((l) => (closest ? l.lower && compareVersions(l.lower, closest) === 0 : !l.lower)).map((l) => l.v);
+}
+
 // ── Inventory ────────────────────────────────────────────────────────────────
 
 // A pinned tag (ollama:0.40.22) says which version runs; a :latest image tells through its label.
@@ -150,7 +167,7 @@ export function assess(software, advisories, now = Date.now()) {
     .filter((a) => (a.published_at ?? '') >= since && a.state !== 'withdrawn' && !a.withdrawn_at)
     .map((a) => {
       const all = a.vulnerabilities?.length ? a.vulnerabilities : [{}];
-      const vulns = all.filter((v) => concerns(software.version, v));
+      const vulns = branchOf(software.version, all.filter((v) => concerns(software.version, v)));
       const statuses = vulns.map((v) => affects(software.version, v));
       const status = statuses.includes('affected') ? 'affected' : statuses.includes('unknown') ? 'unknown' : 'not-affected';
       return {

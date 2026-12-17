@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { affects, assess, compareVersions, concerns, createStackSecurity, inventory, parseRange, parseVersion, softwareMentioned } from './stack-security.js';
+import { affects, assess, branchOf, compareVersions, concerns, createStackSecurity, inventory, parseRange, parseVersion, softwareMentioned } from './stack-security.js';
 
 const v = (s) => parseVersion(s);
 const cmp = (a, b) => Math.sign(compareVersions(v(a), v(b)));
@@ -256,4 +256,29 @@ test('Veille matcher: the installed programs read at most once a minute', async 
   clock += 60 * 1000;
   assert.deepEqual((await stack.matcher())('Ollama 0.41'), ['Ollama']);
   assert.equal(reads, 2);
+});
+
+// Real Portainer advisories (December 2026): one range per release line
+test('several ranges in an advisory: the release line of the installed version decides', () => {
+  const now = Date.parse('2026-12-17T12:00:00Z');
+  const portainer = (id, vulnerabilities) => ({ ghsa_id: id, summary: id, severity: 'high', published_at: '2026-12-10T10:00:00Z', html_url: '', vulnerabilities });
+  const range = (r, fix) => ({ vulnerable_version_range: r, patched_versions: fix });
+  const report = assess({ name: 'Portainer', version: '2.45.5' }, [
+    portainer('lts-left-open', [range('>= 2.40.0, < 2.45.2', '2.45.2'), range('>= 2.39.0', '')]),
+    portainer('fixed-in-2.45.6', [range('>= 2.27.0, < 2.45.6', '2.45.6'), range('>= 3.0.0, < 3.2.1', '3.2.1')]),
+    portainer('fixed-in-2.45.5', [range('>= 2.21.4, < 2.45.0', null), range('>= 2.45.0, < 2.45.5', '2.45.5'), range('>= 3.0.0, < 3.2.0', '3.2.0')]),
+    portainer('no-lower-bound-line', [range('< 2.40.0', ''), range('>= 2.40.0, < 2.45.4', '2.45.4')])
+  ], now);
+  assert.deepEqual(report.advisories.map((a) => [a.id, a.status, a.fixedIn]), [
+    ['lts-left-open', 'not-affected', '2.45.2'],
+    ['fixed-in-2.45.6', 'affected', '2.45.6'],
+    ['fixed-in-2.45.5', 'not-affected', '2.45.5'],
+    ['no-lower-bound-line', 'not-affected', '2.45.4']
+  ]);
+  // The old LTS line is still reported as affected
+  assert.equal(assess({ name: 'Portainer', version: '2.39.8' }, [portainer('lts-left-open', [range('>= 2.40.0, < 2.45.2', '2.45.2'), range('>= 2.39.0', '')])], now).status, 'affected');
+  // One range, or a version that can't be read: unchanged
+  const one = [range('<= 3.5.1', '3.5.2')];
+  assert.equal(branchOf('2.7.3', one), one);
+  assert.equal(branchOf(null, one), one);
 });
