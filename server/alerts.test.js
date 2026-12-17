@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile } from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import { createTracker, evaluate, heldBy, ntfyMessage, startAlertMonitor } from './alerts.js';
+import { createInternetWatch, createTracker, evaluate, heldBy, needsInternet, ntfyMessage, outageMessage, probeInternet, startAlertMonitor } from './alerts.js';
 
 // Everything fine, as the API answers it
 const healthy = () => ({
@@ -88,7 +88,7 @@ test('monitor: checks its own API, publishes to ntfy, and a restart sends nothin
     const { status, data } = snap[key];
     return { ok: status === 200, status, json: async () => data };
   };
-  const options = { apiBase: 'http://api/api', cookie: () => 'mh_session=test', ntfyUrl: 'http://ntfy:8080', topic: 'mediahub', dataDir, intervalMs: 3_600_000, fetchImpl };
+  const options = { apiBase: 'http://api/api', cookie: () => 'mh_session=test', ntfyUrl: 'http://ntfy:8080', topic: 'mediahub', dataDir, intervalMs: 3_600_000, fetchImpl, internetUp: async () => true };
   const logs = [];
   const quiet = console.log; console.log = (line) => logs.push(line);
   try {
@@ -181,4 +181,85 @@ test('heldBy: which alerts wait for their source', () => {
   assert.equal(held('source-jellyfin'), true);       // no answer at all
   assert.equal(held('container-sonarr'), false);     // Docker answered
   assert.equal(held('backup'), false);
+});
+
+test('probeInternet: up when any provider answers (whatever the status), down when none does', async () => {
+  const cancelled = [];
+  const answer = (status) => ({ status, body: { cancel: async () => { cancelled.push(status); } } });
+  assert.equal(await probeInternet(async (url) => { if (url.includes('cloudflare')) return answer(403); throw new Error('EAI_AGAIN'); }), true);
+  assert.deepEqual(cancelled, [403]);                                      // the body is not left open
+  assert.equal(await probeInternet(async () => { throw new Error('EAI_AGAIN'); }), false);
+});
+
+test('internet watch: held while down and 5 min after, a flapping link keeps it held, the outage told when it ends', () => {
+  let clock = 0;
+  const watch = createInternetWatch(() => clock);
+  assert.equal(watch.holding(), false);
+  assert.equal(watch.record(true), null);
+  clock += 60_000; watch.record(false);
+  assert.equal(watch.holding(), true);
+  clock += 60_000; assert.equal(watch.record(false), null);
+  clock += 60_000;
+  assert.deepEqual(watch.record(true), { from: 60_000, to: 180_000 });   // back: the outage, once
+  assert.equal(watch.holding(), true);                                     // still held just after
+  clock += 3 * 60_000; assert.equal(watch.holding(), true);               // 4 min after the last failure
+  clock += 60_000; assert.equal(watch.holding(), false);                  // 5 min after it
+  watch.record(false); clock += 60_000; watch.record(true); clock += 3 * 60_000;
+  assert.equal(watch.holding(), true);                                     // flapping: held again
+  assert.deepEqual(['source-gmail', 'gmail-me@example.com', 'service-tailscale', 'service-realDebrid', 'source-qbittorrent', 'container-sonarr'].map(needsInternet),
+    [true, true, true, true, false, false]);
+});
+
+test('outage message: duration and local times', () => {
+  const m = outageMessage('mediahub', { from: Date.parse('2026-12-17T21:05:00Z'), to: Date.parse('2026-12-17T21:28:00Z') });
+  assert.equal(m.title, 'Connexion Internet rétablie');
+  assert.match(m.message, /environ 23 min \(de 21:05 à 21:28\)/);
+  assert.equal(m.priority, 2);
+});
+
+test('monitor: an Internet outage holds the online alerts only, and a long one is told when it ends', async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'alerts-'));
+  let snap = healthy();
+  let up = true;
+  let clock = Date.parse('2026-12-17T21:00:00Z');
+  const published = [];
+  const fetchImpl = async (url, init = {}) => {
+    if (url === 'http://ntfy:8080') { published.push(JSON.parse(init.body).title); return { ok: true, status: 200 }; }
+    const key = { '/docker/containers': 'docker', '/jellyfin/movies': 'jellyfin', '/jellyseer/requests': 'seerr', '/qbittorrent/stats': 'qbittorrent',
+      '/gmail/inboxes': 'gmail', '/system/status': 'status', '/system/resources': 'resources', '/services/updates': 'updates', '/watch/stack': 'stack' }[url.replace('http://api/api', '')];
+    const { status, data } = snap[key];
+    return { ok: status === 200, status, json: async () => data };
+  };
+  const quiet = [console.log, console.warn]; console.log = () => {}; console.warn = () => {};
+  const monitor = startAlertMonitor({ apiBase: 'http://api/api', cookie: () => 'c', ntfyUrl: 'http://ntfy:8080', dataDir, intervalMs: 3_600_000, fetchImpl, internetUp: async () => up, now: () => clock });
+  const tick = async (n = 1) => { for (let i = 0; i < n; i++) { await monitor.check(); clock += 60_000; } };
+  try {
+    // Gmail down for real (Internet fine): sent
+    snap.gmail = { status: 502, data: null };
+    await tick(2);
+    assert.deepEqual(published, ['Gmail injoignable']);
+
+    // Internet goes down for 12 min: Gmail still failing, a container stops
+    up = false;
+    snap.docker.data[1] = { name: 'sonarr', state: 'exited', status: 'Exited (1)' };
+    snap.gmail = { status: 200, data: [{ email: 'me@example.com', status: 'unreachable' }] };
+    snap.status.data.tailscale = { active: false, configured: true, reason: 'unreachable' };
+    await tick(12);
+    // The local alert goes out, the online ones wait; no false "Rétabli" for Gmail
+    assert.deepEqual(published, ['Gmail injoignable', 'Conteneur arrêté : sonarr']);
+
+    // Back: the outage is told once; the online alerts stay held 5 min, then end when fixed
+    up = true;
+    snap = healthy();
+    snap.docker.data[1] = { name: 'sonarr', state: 'exited', status: 'Exited (1)' };
+    await tick(1);
+    assert.deepEqual(published.slice(2), ['Connexion Internet rétablie']);
+    await tick(3);
+    assert.equal(published.length, 3);                                     // Gmail fine again, but still held
+    await tick(4);
+    assert.deepEqual(published.slice(3), ['Rétabli : Gmail injoignable']);
+  } finally {
+    [console.log, console.warn] = quiet;
+    monitor.stop();
+  }
 });
