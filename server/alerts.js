@@ -167,9 +167,16 @@ export function startAlertMonitor({
     signal: AbortSignal.timeout(10_000)
   }).then((r) => { if (!r.ok) throw new Error(`ntfy HTTP ${r.status}`); });
 
+  let checked = false;
   const check = async () => {
     tracker ??= createTracker(await load());
-    const { raised, resolved } = tracker.update(evaluate(await snapshot()));
+    const current = evaluate(await snapshot());
+    const { raised, resolved } = tracker.update(current);
+    // Once per start, so the logs show the checks run even when there is nothing to send
+    if (!checked) {
+      checked = true;
+      console.log(`🔔 Alertes : premier contrôle fait — ${current.length ? `${current.length} problème(s) en cours` : 'aucun problème'}`);
+    }
     if (!raised.length && !resolved.length) return;
     for (const [alert, isEnd] of [...raised.map((a) => [a, false]), ...resolved.map((a) => [a, true])]) {
       try {
