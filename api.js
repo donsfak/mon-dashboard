@@ -11,10 +11,11 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import os from 'os';
 import { google } from 'googleapis';
-import { ipAllowlist, authRoutes, requireAuth, sameOriginOnly } from './server/security.js';
+import { ipAllowlist, authRoutes, requireAuth, sameOriginOnly, internalSessionCookie } from './server/security.js';
 import { watchRoutes } from './server/watch.js';
 import { tailscaleAuth, TailscaleAuthError, tailscaleConfigured, tailscaleTailnet } from './server/tailscale.js';
 import { warmUpLocalModel } from './server/ai-summary.js';
+import { startAlertMonitor } from './server/alerts.js';
 import { requestTimeout } from './server/timeout.js';
 
 const app = express();
@@ -1389,6 +1390,8 @@ server.listen(PORT, HOST, () => {
 ║  ⏱️  Network: ${cache.orangePing.ttl}ms             ║
 ╚════════════════════════════════════════════╝
   `);
+  // Push alerts to the phone (ntfy), from the same API the page uses — off without NTFY_URL
+  startAlertMonitor({ apiBase: `http://127.0.0.1:${PORT}/api`, cookie: internalSessionCookie, dataDir: DATA_DIR });
 });
 
 process.on('SIGTERM', () => {

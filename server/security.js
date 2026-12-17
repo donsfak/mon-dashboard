@@ -91,6 +91,10 @@ const createSession = () => {
   return `${expires}.${sign(expires)}`;
 };
 
+// For the server's own background checks (push alerts) calling its API over loopback. Never
+// sent to a browser: it lives as long as a normal session and is made fresh for each check.
+export const internalSessionCookie = () => `${COOKIE}=${createSession()}`;
+
 const isValidSession = (token) => {
   const [expires, mac] = (token || '').split('.');
   if (!expires || !mac) return false;
