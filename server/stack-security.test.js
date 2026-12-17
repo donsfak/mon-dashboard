@@ -186,7 +186,7 @@ test('a project never fetched and unreachable is reported as an error, not as fi
 test('versions asked to the program itself when the image has none, kept 10 min, retried 2 min after a failure', async () => {
   let clock = Date.parse('2026-12-17T08:00:00Z');
   let asked = 0;
-  let answer = async () => '2.7.3';
+  let answer = async () => { throw new Error('fetch failed'); };
   const stack = createStackSecurity({
     listContainers: async () => [
       container('fallenbagel/jellyseerr:latest', null, 'jellyseerr'),
@@ -202,26 +202,30 @@ test('versions asked to the program itself when the image has none, kept 10 min,
   const versionOf = async (name) => (await stack.get()).software.find((s) => s.container === name).version;
   const quiet = console.warn; console.warn = () => {};
   try {
-    await Promise.all([stack.get(), stack.get()]);                     // concurrent calls: asked once
-    assert.equal(asked, 1);
-    assert.equal(await versionOf('jellyseerr'), '2.7.3');
+    assert.equal(await versionOf('jellyseerr'), null);                 // down from the start: unknown
     assert.equal(await versionOf('flaresolverr'), 'v3.5.2');
-    assert.equal(asked, 1);                                            // kept: the alert checks run every minute
+    assert.equal(asked, 1);
+    clock += 2 * 60 * 1000;                                            // asked again after 2 min
+    answer = async () => '2.7.3';
+    await Promise.all([stack.get(), stack.get()]);                     // concurrent calls: asked once
+    assert.equal(asked, 2);
+    assert.equal(await versionOf('jellyseerr'), '2.7.3');
+    assert.equal(asked, 2);                                            // kept: the alert checks run every minute
 
     clock += 11 * 60 * 1000;                                           // 11 min later Jellyseerr is down
     answer = async () => { throw new Error('fetch failed'); };
-    assert.equal(await versionOf('jellyseerr'), null);
-    assert.equal(asked, 2);
+    assert.equal(await versionOf('jellyseerr'), '2.7.3');              // last known version kept (no false "Rétabli")
+    assert.equal(asked, 3);
     clock += 60 * 1000;
     await stack.get();
-    assert.equal(asked, 2);                                            // not hammered
+    assert.equal(asked, 3);                                            // not hammered
     clock += 2 * 60 * 1000;                                            // asked again after 2 min
     answer = async () => 'not a version';
-    assert.equal(await versionOf('jellyseerr'), null);                 // an odd answer is no version
-    assert.equal(asked, 3);
+    assert.equal(await versionOf('jellyseerr'), '2.7.3');              // an odd answer is no version either
+    assert.equal(asked, 4);
     clock += 2 * 60 * 1000;
-    answer = async () => '2.7.4';
-    assert.equal(await versionOf('jellyseerr'), '2.7.4');
+    answer = async () => '3.5.2';                                      // updated
+    assert.equal(await versionOf('jellyseerr'), '3.5.2');
   } finally {
     console.warn = quiet;
   }

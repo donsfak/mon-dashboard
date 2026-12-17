@@ -195,7 +195,9 @@ export function assess(software, advisories, now = Date.now()) {
 const RETRY_AFTER_FAILURE_MS = 30 * 60 * 1000;
 
 // Images without a version (no pinned tag, no label: Jellyseerr, Portainer) are asked
-// through their own API. A version is kept 10 min; after a failure, asked again in 2 min.
+// through their own API. A version is kept 10 min; after a failure, asked again in 2 min,
+// keeping the last known one meanwhile: an outage doesn't change what is installed, and an
+// unknown version would end the program's flaw alert with a false "Rétabli".
 const PROBE_TTL_MS = 10 * 60 * 1000;
 const PROBE_RETRY_MS = 2 * 60 * 1000;
 // The Veille tags its items every 45 s: the installed programs are read at most once a minute
@@ -204,13 +206,13 @@ const INSTALLED_TTL_MS = 60 * 1000;
 export function createStackSecurity({ listContainers, versionProbes = {}, fetchImpl = fetch, now = Date.now }) {
   const cache = new Map();     // repo → { advisories, fetchedAt, failedAt }
   const pending = new Map();   // repo → request in flight, shared by concurrent calls
-  const probed = new Map();    // repo → { version, at }
+  const probed = new Map();    // repo → { version, at, failed }
   let repos = null;            // installed repos for matcher(): { set, at }
 
   const probing = new Map();    // repo → request in flight, shared by concurrent calls
   const probeVersion = async (repo) => {
     const entry = probed.get(repo);
-    if (entry && now() - entry.at < (entry.version ? PROBE_TTL_MS : PROBE_RETRY_MS)) return entry.version;
+    if (entry && now() - entry.at < (entry.failed ? PROBE_RETRY_MS : PROBE_TTL_MS)) return entry.version;
     if (!probing.has(repo)) {
       probing.set(repo, (async () => {
         let version = null;
@@ -221,8 +223,8 @@ export function createStackSecurity({ listContainers, versionProbes = {}, fetchI
         } catch (err) {
           console.warn(`⚠️  Me concerne : version de ${repo} — ${err.message}`);
         }
-        probed.set(repo, { version, at: now() });
-        return version;
+        probed.set(repo, version ? { version, at: now(), failed: false } : { version: entry?.version ?? null, at: now(), failed: true });
+        return probed.get(repo).version;
       })().finally(() => probing.delete(repo)));
     }
     return probing.get(repo);
