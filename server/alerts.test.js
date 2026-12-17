@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile } from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import { createTracker, evaluate, ntfyMessage, startAlertMonitor } from './alerts.js';
+import { createTracker, evaluate, heldBy, ntfyMessage, startAlertMonitor } from './alerts.js';
 
 // Everything fine, as the API answers it
 const healthy = () => ({
@@ -14,7 +14,8 @@ const healthy = () => ({
   gmail: { status: 200, data: [{ email: 'me@example.com', status: 'ok' }] },
   status: { status: 200, data: { tailscale: { active: true, configured: true }, realDebrid: { active: true, configured: true } } },
   resources: { status: 200, data: { disks: [{ path: '/', label: '/', percent: 40, usedGb: 40, totalGb: 100 }] } },
-  updates: { status: 200, data: { sonarr: { updateAvailable: false }, jellyfin: { updateAvailable: false } } }
+  updates: { status: 200, data: { sonarr: { updateAvailable: false }, jellyfin: { updateAvailable: false } } },
+  stack: { status: 200, data: { software: [{ name: 'Sonarr', repo: 'Sonarr/Sonarr', version: '4.0.20', status: 'ok', worst: null, advisories: [] }] } }
 });
 
 test('evaluate: nothing to say when everything is fine; unconfigured services are not alerts', () => {
@@ -83,7 +84,7 @@ test('monitor: checks its own API, publishes to ntfy, and a restart sends nothin
     cookies.push(init.headers?.cookie);
     const route = url.replace('http://api/api', '');
     const key = { '/docker/containers': 'docker', '/jellyfin/movies': 'jellyfin', '/jellyseer/requests': 'seerr', '/qbittorrent/stats': 'qbittorrent',
-      '/gmail/inboxes': 'gmail', '/system/status': 'status', '/system/resources': 'resources', '/services/updates': 'updates' }[route];
+      '/gmail/inboxes': 'gmail', '/system/status': 'status', '/system/resources': 'resources', '/services/updates': 'updates', '/watch/stack': 'stack' }[route];
     const { status, data } = snap[key];
     return { ok: status === 200, status, json: async () => data };
   };
@@ -131,4 +132,53 @@ test('evaluate: an alert when no backup succeeded for 26 h, with the last error'
   assert.deepEqual(evaluate(snap, now), [{ id: 'backup', level: 'error', title: 'Sauvegarde de la Veille en échec', detail: 'Dernière erreur : EPERM: operation not permitted' }]);
   snap.backup = null;                                                          // backups off
   assert.deepEqual(evaluate(snap, now), []);
+});
+
+test('evaluate: one alert per program with a published flaw, its level from the worst one', () => {
+  const snap = healthy();
+  const adv = (id, severity, status, fixedIn) => ({ id, severity, status, fixedIn });
+  snap.stack.data.software = [
+    { name: 'AdGuard Home', repo: 'AdguardTeam/AdGuardHome', version: 'v0.107.71', status: 'affected', worst: 'critical',
+      advisories: [adv('a', 'critical', 'affected', 'v0.107.73'), adv('b', 'low', 'affected', 'v0.107.76'), adv('c', 'high', 'not-affected', 'v0.107.70')] },
+    { name: 'FlareSolverr', repo: 'FlareSolverr/FlareSolverr', version: 'v3.5.2', status: 'affected', worst: 'medium', advisories: [adv('f', 'medium', 'affected', null)] },
+    { name: 'Portainer', repo: 'portainer/portainer', version: null, status: 'unknown', worst: null, advisories: [adv('p', 'critical', 'unknown', '2.45.5')] }
+  ];
+  assert.deepEqual(evaluate(snap), [
+    { id: 'vuln-AdguardTeam/AdGuardHome', level: 'error', title: 'Faille de sécurité : AdGuard Home v0.107.71', detail: '2 avis (pire : critique) — corrigé en v0.107.73, v0.107.76' },
+    { id: 'vuln-FlareSolverr/FlareSolverr', level: 'warn', title: 'Faille de sécurité : FlareSolverr v3.5.2', detail: '1 avis (pire : moyenne) — pas encore de correctif' }
+  ]);
+});
+
+test('a source that does not answer keeps its sent alerts: no false "Rétabli"', () => {
+  const t = createTracker();
+  const snap = healthy();
+  snap.docker.data[1] = { name: 'sonarr', state: 'exited', status: 'Exited (1)' };
+  snap.stack.data.software = [{ name: 'AdGuard Home', repo: 'AdguardTeam/AdGuardHome', version: 'v0.107.71', status: 'affected', worst: 'critical',
+    advisories: [{ id: 'a', severity: 'critical', status: 'affected', fixedIn: 'v0.107.73' }] }];
+  const check = (s) => t.update(evaluate(s), heldBy(s));
+  check(snap);
+  assert.deepEqual(check(snap).raised.map((a) => a.id).sort(), ['container-sonarr', 'vuln-AdguardTeam/AdGuardHome']);
+
+  // Docker and GitHub stop answering (a redeploy, a rate limit): the alerts vanish from the evaluation
+  const outage = healthy();
+  outage.docker = { status: 0, data: null };
+  outage.stack.data.software = [{ name: 'AdGuard Home', repo: 'AdguardTeam/AdGuardHome', version: 'v0.107.71', status: 'error', worst: null, advisories: [] }];
+  for (let i = 0; i < 5; i++) assert.deepEqual(check(outage), { raised: [], resolved: [] });   // held, never "resolved"
+
+  // Back, still broken: nothing sent again either
+  assert.deepEqual(check(snap), { raised: [], resolved: [] });
+  // Really fixed: the end is sent after 2 checks
+  check(healthy());
+  assert.deepEqual(check(healthy()).resolved.map((a) => a.id).sort(), ['container-sonarr', 'vuln-AdguardTeam/AdGuardHome']);
+});
+
+test('heldBy: which alerts wait for their source', () => {
+  const snap = healthy();
+  snap.resources = { status: 502, data: null };
+  snap.jellyfin = { status: 0, data: null };
+  const held = heldBy(snap);
+  assert.equal(held('disk-/mnt/Data'), true);
+  assert.equal(held('source-jellyfin'), true);       // no answer at all
+  assert.equal(held('container-sonarr'), false);     // Docker answered
+  assert.equal(held('backup'), false);
 });

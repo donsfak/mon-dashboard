@@ -25,6 +25,7 @@ const SOURCES = [
 ];
 
 const UPDATE_NAMES = { sonarr: 'Sonarr', radarr: 'Radarr', prowlarr: 'Prowlarr', jellyfin: 'Jellyfin' };
+const SEVERITY_FR = { critical: 'critique', high: 'élevée', medium: 'moyenne', low: 'faible' };
 
 // snapshot: { <source>: { status, data } } for docker, jellyfin, seerr, qbittorrent, gmail,
 // status, resources, updates (status 0 = no answer), and backup: { startedAt, lastSuccessAt,
@@ -67,10 +68,38 @@ export function evaluate(snap, now = Date.now()) {
       backup.lastError ? `Dernière erreur : ${backup.lastError}` : 'Aucune sauvegarde réussie depuis plus de 26 h.');
   }
 
+  // A running program with a published security flaw (Veille, "Me concerne")
+  for (const s of snap.stack?.data?.software ?? []) {
+    if (s.status !== 'affected') continue;
+    const affected = s.advisories.filter((a) => a.status === 'affected');
+    const fixes = [...new Set(affected.map((a) => a.fixedIn).filter(Boolean))];
+    add(`vuln-${s.repo}`, ['critical', 'high'].includes(s.worst) ? 'error' : 'warn',
+      `Faille de sécurité : ${s.name} ${s.version}`,
+      `${affected.length} avis (pire : ${SEVERITY_FR[s.worst] ?? s.worst})${fixes.length ? ` — corrigé en ${fixes.join(', ')}` : ' — pas encore de correctif'}`);
+  }
+
   for (const [key, u] of Object.entries(snap.updates?.data ?? {})) {
     if (u?.updateAvailable === true) add(`update-${key}`, 'info', `Mise à jour disponible : ${UPDATE_NAMES[key] ?? key}`, 'Une nouvelle version est publiée.');
   }
   return alerts;
+}
+
+// Alerts whose source didn't answer this check: their state is unknown, not over. Without this,
+// a sent alert would look gone and "Rétabli" would be sent while nothing was fixed (Docker or
+// GitHub not answering for 2 minutes, after a redeploy for instance).
+export function heldBy(snap) {
+  const down = (key) => snap[key]?.status !== 200;
+  const failedRepos = new Set((snap.stack?.data?.software ?? []).filter((s) => s.status === 'error').map((s) => s.repo));
+  return (id) => {
+    if (id.startsWith('container-')) return down('docker');
+    if (id.startsWith('disk-')) return down('resources');
+    if (id.startsWith('gmail-')) return down('gmail');
+    if (id.startsWith('service-')) return down('status');
+    if (id.startsWith('update-')) return down('updates');
+    if (id.startsWith('vuln-')) return down('stack') || failedRepos.has(id.slice('vuln-'.length));
+    if (id.startsWith('source-')) return (snap[id.slice('source-'.length)]?.status ?? 0) === 0;   // no answer at all
+    return false;
+  };
 }
 
 // Turns successive evaluations into notifications: { raised: [alert], resolved: [alert] }.
@@ -81,7 +110,7 @@ export function createTracker(notified = new Map()) {
   const missing = new Map();   // id → checks in a row it was absent, while notified
   return {
     notified,
-    update(alerts) {
+    update(alerts, isHeld = () => false) {
       const raised = [];
       const resolved = [];
       const present = new Set(alerts.map((a) => a.id));
@@ -95,7 +124,7 @@ export function createTracker(notified = new Map()) {
       }
       for (const id of [...seen.keys()]) if (!present.has(id)) seen.delete(id);
       for (const [id, a] of [...notified]) {
-        if (present.has(id)) continue;
+        if (present.has(id) || isHeld(id)) continue;
         missing.set(id, (missing.get(id) ?? 0) + 1);
         if (missing.get(id) >= CONFIRM_CHECKS) {
           notified.delete(id);
@@ -128,7 +157,8 @@ const ROUTES = {
   gmail: '/gmail/inboxes',
   status: '/system/status',
   resources: '/system/resources',
-  updates: '/services/updates'
+  updates: '/services/updates',
+  stack: '/watch/stack'
 };
 
 export function startAlertMonitor({
@@ -180,8 +210,9 @@ export function startAlertMonitor({
   let checked = false;
   const check = async () => {
     tracker ??= createTracker(await load());
-    const current = evaluate(await snapshot());
-    const { raised, resolved } = tracker.update(current);
+    const snap = await snapshot();
+    const current = evaluate(snap);
+    const { raised, resolved } = tracker.update(current, heldBy(snap));
     // Once per start, so the logs show the checks run even when there is nothing to send
     if (!checked) {
       checked = true;

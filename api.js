@@ -17,6 +17,7 @@ import { tailscaleAuth, TailscaleAuthError, tailscaleConfigured, tailscaleTailne
 import { warmUpLocalModel } from './server/ai-summary.js';
 import { startAlertMonitor } from './server/alerts.js';
 import { startDailyBackup } from './server/backup.js';
+import { createStackSecurity } from './server/stack-security.js';
 import { requestTimeout } from './server/timeout.js';
 
 const app = express();
@@ -1295,6 +1296,18 @@ app.post('/api/spotify/player/:action', async (req, res) => {
 
 // ============= TECH WATCH (Veille) =============
 watchRoutes(app, { dataDir: DATA_DIR });
+
+// Veille, "Me concerne": security advisories of the software running here (server/stack-security.js)
+const stackSecurity = createStackSecurity({ listContainers: () => docker.listContainers() });
+app.get('/api/watch/stack', async (req, res) => {
+  try {
+    res.json(await stackSecurity.get());
+  } catch (err) {
+    // Only the Docker inventory can fail here: GitHub failures are handled per project
+    console.error('Me concerne :', err.message);
+    res.status(502).json({ error: 'Docker unreachable' });
+  }
+});
 // Local summary model: load it now so the first "Envoyer vers Obsidian" doesn't wait for it
 setTimeout(() => void warmUpLocalModel(), 10_000).unref();
 
