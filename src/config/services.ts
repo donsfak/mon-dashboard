@@ -13,7 +13,7 @@ export type ServiceConfig = {
 
 export const services: ServiceConfig[] = [
   { title: "Jellyfin",    description: "Streaming",         logo: '/icons/jellyfin.svg', href: `http://${systemData.ip}:8096`, container: "jellyfin",    updateKey: "jellyfin" },
-  { title: "Jellyseerr",  description: "Demandes de médias", logo: '/icons/jellyseerr.svg', href: `http://${systemData.ip}:5055`, container: "jellyseerr" },
+  { title: "Seerr",       description: "Demandes de médias", logo: '/icons/seerr.svg', href: `http://${systemData.ip}:5055`, container: "seerr" },
   { title: "Radarr",      description: "Films",             logo: '/icons/radarr.svg', href: `http://${systemData.ip}:7878`, container: "radarr",      updateKey: "radarr" },
   { title: "Sonarr",      description: "Séries",            logo: '/icons/sonarr.svg', href: `http://${systemData.ip}:8989`, container: "sonarr",      updateKey: "sonarr" },
   { title: "Prowlarr",    description: "Indexeurs",         logo: '/icons/prowlarr.svg', href: `http://${systemData.ip}:9696`, container: "prowlarr",    updateKey: "prowlarr" },

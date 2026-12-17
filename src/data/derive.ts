@@ -60,7 +60,7 @@ const SOURCE_LABELS: [keyof Sources, string][] = [
   ['docker', 'Docker'],
   ['tailscale', 'Tailscale'],
   ['jellyfin', 'Jellyfin'],
-  ['seerrRequests', 'Jellyseerr'],
+  ['seerrRequests', 'Seerr'],
   ['qbittorrent', 'qBittorrent'],
   ['gmail', 'Gmail'],
   ['weather', 'Météo'],

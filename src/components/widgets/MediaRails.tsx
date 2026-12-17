@@ -81,7 +81,7 @@ export function RecentlyAdded() {
   const items = seerrAdded.data ?? [];
 
   return (
-    <Rail icon={Sparkles} title="Récemment ajoutés" count={items.length} state={seerrAdded.state} service="Jellyseerr" empty="Aucun ajout récent">
+    <Rail icon={Sparkles} title="Récemment ajoutés" count={items.length} state={seerrAdded.state} service="Seerr" empty="Aucun ajout récent">
       {items.map((m) => (
         <PosterCard
           key={m.id}
@@ -141,7 +141,7 @@ export function RecentRequests() {
   const items = seerrRequests.data ?? [];
 
   return (
-    <Rail icon={Inbox} title="Demandes récentes" count={items.length} state={seerrRequests.state} service="Jellyseerr" empty="Aucune demande">
+    <Rail icon={Inbox} title="Demandes récentes" count={items.length} state={seerrRequests.state} service="Seerr" empty="Aucune demande">
       {items.map((r) => <RequestCard key={r.id} r={r} />)}
     </Rail>
   );

@@ -193,8 +193,8 @@ test('versions asked to the program itself when the image has none, kept 10 min,
       container('ghcr.io/flaresolverr/flaresolverr:latest', 'v3.5.2', 'flaresolverr')
     ],
     versionProbes: {
-      'fallenbagel/jellyseerr': () => { asked++; return answer(); },
-      'FlareSolverr/FlareSolverr': () => { throw new Error('never asked: the label gives the version'); }
+      'fallenbagel/jellyseerr': { ask: () => { asked++; return answer(); } },
+      'FlareSolverr/FlareSolverr': { ask: () => { throw new Error('never asked: the label gives the version'); } }
     },
     fetchImpl: async () => ({ ok: true, status: 200, json: async () => [] }),
     now: () => clock
@@ -239,6 +239,7 @@ test('Veille: news items naming an installed program, whole words, nothing for p
     ['someone/ollama-webui: a chat UI for local models', ['Ollama']],                 // a repository name
     ['RDT-Client adds Torbox support', ['RDT Client']],
     ['Seerr 3.0: Jellyseerr and Overseerr merge', ['Jellyseerr']],
+    ['Overseerr is now part of Seerr', ['Jellyseerr']],
     ['FileBrowser Quantum 2.2 beta', ['FileBrowser Quantum']],                        // the installed one only
     ['Jellyfin vs Plex vs Emby, and qbittorrent settings', ['Jellyfin', 'qBittorrent']],
     ['Building a file browser in Rust', []],                                          // the common phrase
@@ -248,6 +249,8 @@ test('Veille: news items naming an installed program, whole words, nothing for p
   ];
   for (const [text, expected] of cases) assert.deepEqual(softwareMentioned(text, installed), expected, text);
   assert.deepEqual(softwareMentioned(null, installed), []);
+  // After the migration: Seerr, under all its names
+  assert.deepEqual(softwareMentioned('Overseerr 1.34 security fix', new Set(['seerr-team/seerr'])), ['Seerr']);
 });
 
 test('Veille matcher: the installed programs read at most once a minute', async () => {
@@ -287,4 +290,29 @@ test('several ranges in an advisory: the release line of the installed version d
   const one = [range('<= 3.5.1', '3.5.2')];
   assert.equal(branchOf('2.7.3', one), one);
   assert.equal(branchOf(null, one), one);
+});
+
+test('an "always" probe wins over the image version, which stays the fallback (Jellyfin: label 12.1, runs 12.4.0)', async () => {
+  let answer = async () => '12.4.0';
+  const stack = createStackSecurity({
+    listContainers: async () => [container('jellyfin/jellyfin:latest', '12.1', 'jellyfin'), container('ghcr.io/seerr-team/seerr:v3.5.2', null, 'seerr')],
+    versionProbes: {
+      'jellyfin/jellyfin': { ask: () => answer(), always: true },
+      'seerr-team/seerr': { ask: () => { throw new Error('never asked: the tag gives the version'); } }
+    },
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => [] })
+  });
+  const quiet = console.warn; console.warn = () => {};
+  try {
+    const report = await stack.get();
+    assert.deepEqual(report.software.map((s) => [s.name, s.container, s.version]), [['Jellyfin', 'jellyfin', '12.4.0'], ['Seerr', 'seerr', 'v3.5.2']]);
+    const fresh = createStackSecurity({
+      listContainers: async () => [container('jellyfin/jellyfin:latest', '12.1', 'jellyfin')],
+      versionProbes: { 'jellyfin/jellyfin': { ask: async () => { throw new Error('down'); }, always: true } },
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => [] })
+    });
+    assert.equal((await fresh.get()).software[0].version, '12.1');    // never answered: the label
+  } finally {
+    console.warn = quiet;
+  }
 });
