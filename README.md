@@ -70,6 +70,16 @@ Every minute the server checks its own API — the data the page shows — and p
 
 On the phone: install the ntfy app, add the server `http://<tailscale-ip>:8095` and subscribe to the topic `mediahub` (Tailscale on). The port is blocked from the LAN by the LAN firewall. On iOS, ntfy.sh relays the wake-up (a message id, never its text). `NTFY_URL=` (empty) turns alerts off.
 
+### Backup of the Veille
+The Veille's state — read and saved items (`watch-state.json`) and the alerts already sent — lives in the `dashboard-data` volume. Shortly after each start and then every day, the server copies it to `/mnt/Data/backups/mediahub-dashboard/<date>/` and keeps the last 14 days (`server/backup.js`; `BACKUP_HOST_DIR`, `BACKUP_KEEP_DAYS`; `BACKUP_DIR=` empty turns it off).
+
+Restore a day (written as the server's own user, unlike `docker cp`):
+
+```bash
+docker exec -i mediahub-dashboard sh -c 'cat > /app/data/watch-state.json' < /mnt/Data/backups/mediahub-dashboard/<date>/watch-state.json
+docker compose restart dashboard
+```
+
 ---
 
 ## Stack

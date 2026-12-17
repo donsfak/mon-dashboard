@@ -145,6 +145,10 @@ services:
       NTFY_URL: ${NTFY_URL-http://ntfy:8080}
       NTFY_TOPIC: ${NTFY_TOPIC:-mediahub}
 
+      # Daily backup of the Veille's state (mounted above). Empty: no backup
+      BACKUP_DIR: ${BACKUP_DIR-/app/backups}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+
       # Weather (OpenWeatherMap)
       OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
       WEATHER_CITY: ${WEATHER_CITY:-}
@@ -174,6 +178,8 @@ services:
 
       # Optional: Data persistence
       - dashboard-data:/app/data
+      # Daily copies of /app/data (server/backup.js), on the host disk
+      - ${BACKUP_HOST_DIR:-/mnt/Data/backups/mediahub-dashboard}:/app/backups
     
     # Resource limits (adjust based on your system)
     deploy:

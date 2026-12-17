@@ -16,6 +16,7 @@ import { watchRoutes } from './server/watch.js';
 import { tailscaleAuth, TailscaleAuthError, tailscaleConfigured, tailscaleTailnet } from './server/tailscale.js';
 import { warmUpLocalModel } from './server/ai-summary.js';
 import { startAlertMonitor } from './server/alerts.js';
+import { startDailyBackup } from './server/backup.js';
 import { requestTimeout } from './server/timeout.js';
 
 const app = express();
@@ -1392,6 +1393,8 @@ server.listen(PORT, HOST, () => {
   `);
   // Push alerts to the phone (ntfy), from the same API the page uses — off without NTFY_URL
   startAlertMonitor({ apiBase: `http://127.0.0.1:${PORT}/api`, cookie: internalSessionCookie, dataDir: DATA_DIR });
+  // Daily copy of the Veille's state out of the Docker volume — off without BACKUP_DIR
+  startDailyBackup({ dataDir: DATA_DIR });
 });
 
 process.on('SIGTERM', () => {
