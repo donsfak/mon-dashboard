@@ -2,18 +2,20 @@ import { Play, Sparkles, Inbox } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { useDashboard } from '../../data/context';
-import type { FetchState } from '../../lib/api';
+import { blocking } from '../../lib/api';
+import type { Polled } from '../../lib/api';
 import { formatDuration } from '../../lib/format';
 import type { SeerrRequest } from '../../types';
 import { Badge, PosterCard } from '../ui/PosterCard';
+import { StaleBadge } from '../ui/StaleBadge';
 import { EmptyMessage, StateMessage } from '../ui/StateMessage';
 import { IconChip, Tile } from '../ui/Tile';
 
-function Rail({ icon, title, count, state, service, empty, children }: {
+function Rail({ icon, title, count, source, service, empty, children }: {
   icon: LucideIcon;
   title: string;
   count?: number;
-  state: FetchState;
+  source: Polled<unknown>;
   service: string;
   empty: string;
   children: ReactNode;
@@ -25,9 +27,12 @@ function Rail({ icon, title, count, state, service, empty, children }: {
           <IconChip icon={icon} accent="violet" />
           <h3 className="font-display text-[15px] font-semibold tracking-tight text-white">{title}</h3>
         </div>
-        {state === 'ok' && count != null && <span className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs tabular-nums text-slate-400">{count} élément{count > 1 ? 's' : ''}</span>}
+        <div className="flex items-center gap-2">
+          <StaleBadge source={source} />
+          {!blocking(source) && count != null && <span className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs tabular-nums text-slate-400">{count} élément{count > 1 ? 's' : ''}</span>}
+        </div>
       </div>
-      {state !== 'ok' ? <StateMessage state={state} service={service} />
+      {blocking(source) ? <StateMessage state={source.state} service={service} />
         : count === 0 ? <EmptyMessage>{empty}</EmptyMessage>
         : <div className="rail">{children}</div>}
     </Tile>
@@ -58,7 +63,7 @@ export function ContinueWatching() {
   const items = jellyfin.data ?? [];
 
   return (
-    <Rail icon={Play} title="Reprendre la lecture" count={items.length} state={jellyfin.state} service="Jellyfin" empty="Rien en cours de visionnage">
+    <Rail icon={Play} title="Reprendre la lecture" count={items.length} source={jellyfin} service="Jellyfin" empty="Rien en cours de visionnage">
       {items.map((m) => {
         const progress = m.duration > 0 ? Math.min(100, Math.round((m.playbackPosition / m.duration) * 100)) : 0;
         const remaining = m.duration - m.playbackPosition;
@@ -81,7 +86,7 @@ export function RecentlyAdded() {
   const items = seerrAdded.data ?? [];
 
   return (
-    <Rail icon={Sparkles} title="Récemment ajoutés" count={items.length} state={seerrAdded.state} service="Seerr" empty="Aucun ajout récent">
+    <Rail icon={Sparkles} title="Récemment ajoutés" count={items.length} source={seerrAdded} service="Seerr" empty="Aucun ajout récent">
       {items.map((m) => (
         <PosterCard
           key={m.id}
@@ -141,7 +146,7 @@ export function RecentRequests() {
   const items = seerrRequests.data ?? [];
 
   return (
-    <Rail icon={Inbox} title="Demandes récentes" count={items.length} state={seerrRequests.state} service="Seerr" empty="Aucune demande">
+    <Rail icon={Inbox} title="Demandes récentes" count={items.length} source={seerrRequests} service="Seerr" empty="Aucune demande">
       {items.map((r) => <RequestCard key={r.id} r={r} />)}
     </Rail>
   );

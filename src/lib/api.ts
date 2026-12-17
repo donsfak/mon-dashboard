@@ -10,6 +10,13 @@ export const UNAUTHORIZED_EVENT = 'mediahub:unauthorized';
 export type FetchState = 'loading' | 'ok' | 'unconfigured' | 'error';
 export const stateFromStatus = (status: number): FetchState => status === 400 ? 'unconfigured' : 'error';
 
+// A source whose last request failed but which still has the data of an earlier success: the
+// data stays on screen, marked with its age (StaleBadge) — a blip on the link must not blank a tile
+type Shown = { state: FetchState; data: unknown };
+export const isStale = (p: Shown) => p.state === 'error' && p.data !== null;
+// What makes a widget show a message (loading, not configured, unreachable) instead of its content
+export const blocking = (p: Shown) => p.state !== 'ok' && !isStale(p);
+
 // Backend returns API-relative paths (e.g. /api/jellyfin/image/…) — resolve against API_BASE
 export const resolveApiUrl = (path: string | null) =>
   path?.startsWith('/api/') ? `${API_BASE}${path.slice(4)}` : path;

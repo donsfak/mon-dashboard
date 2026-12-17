@@ -17,6 +17,7 @@ export function SystemTile({ className = '' }: { className?: string }) {
         accent="cyan"
         title="Ressources"
         meta={r && <span className="truncate" title={r.os}>{[r.os, r.uptime && `up ${r.uptime}`].filter(Boolean).join(' · ')}</span>}
+        source={resources}
       />
       {!r ? (
         <StateMessage state={resources.state} service="Ressources système" compact />

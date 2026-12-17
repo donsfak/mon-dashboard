@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Gauge as GaugeIcon, Loader2, RefreshCw, Signal } from 'lucide-react';
 import { useDashboard } from '../../data/context';
+import { blocking } from '../../lib/api';
 import { useInternetSpeed } from '../../data/useInternetSpeed';
 import { latencyTone, timeAgo } from '../../lib/format';
 import type { Tone } from '../../lib/format';
@@ -28,10 +29,11 @@ export function NetworkTile({ className = '' }: { className?: string }) {
         meta={
           <IconButton onClick={() => void ping.refresh()} icon={RefreshCw} size="xs" label="Rafraîchir la latence" />
         }
+        source={ping}
       />
 
       {/* Latency to public DNS */}
-      {ping.state !== 'ok' || !ping.data ? (
+      {blocking(ping) || !ping.data ? (
         <StateMessage state={ping.state} service="Mesure de latence" compact />
       ) : (
         <ul className="space-y-4">
