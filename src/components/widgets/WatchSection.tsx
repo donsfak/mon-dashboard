@@ -112,7 +112,8 @@ function createSummaryLoader() {
   const kept = (id: string) => Boolean(results.get(id)?.ai);
 
   const send = (id: string, prefetch: boolean) => {
-    const request: Promise<WatchSummary | null> = fetch(`${API_BASE}/watch/summary/${id}${prefetch ? '?prefetch=1' : ''}`, { signal: AbortSignal.timeout(160_000) })
+    // A bit over the server's 300 s: a long article is several calls to the local model
+    const request: Promise<WatchSummary | null> = fetch(`${API_BASE}/watch/summary/${id}${prefetch ? '?prefetch=1' : ''}`, { signal: AbortSignal.timeout(310_000) })
       .then((r) => (r.ok ? r.json() as Promise<WatchSummary> : null))
       .catch(() => null)   // unreadable page: the note gets the feed excerpt instead
       .then((value) => {

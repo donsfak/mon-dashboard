@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { completeSentences, parseMarkdownAnswer, summarizeWithClaude, summarizeWithOllama } from './ai-summary.js';
+import { completeSentences, parseMarkdownAnswer, splitArticle, summarizeWithClaude, summarizeWithOllama } from './ai-summary.js';
 
 // Records the request and answers like the Messages API
 const fakeClient = (response) => {
@@ -64,7 +64,7 @@ const answer = (content, done_reason = 'stop') => ({ done_reason, message: { con
 
 test('local model: French summary in plain Markdown, no JSON schema, thinking off', async () => {
   const { calls, fetchImpl } = fakeOllama(answer(md('Résumé local.', ['A', 'B', 'C'])));
-  const out = await summarizeWithOllama({ title: 'T', url: 'u', text: 'x'.repeat(50_000) }, { baseUrl: 'http://ollama:11434/', model: 'qwen3:4b', fetchImpl });
+  const out = await summarizeWithOllama({ title: 'T', url: 'u', text: 'x'.repeat(15_000) }, { baseUrl: 'http://ollama:11434/', model: 'qwen3:4b', fetchImpl });
   assert.deepEqual(out, { summary: 'Résumé local.', keyPoints: ['A', 'B', 'C'], model: 'qwen3:4b (local)' });
   const [{ url, body }] = calls;
   assert.equal(url, 'http://ollama:11434/api/chat');
@@ -78,9 +78,9 @@ test('local model: French summary in plain Markdown, no JSON schema, thinking of
   assert.match(body.messages[0].content, /## Points clés/);
   // Ads mixed with the article: neither summed up nor commented on
   assert.match(body.messages[0].content, /Ignore les publicités/);
-  // Cut to fit the 8k-token context
-  assert.ok(body.messages[1].content.length < 21_000);
-  assert.match(body.messages[1].content, /\[Article tronqué ici\]/);
+  // Fits one call: the whole article, in a single request
+  assert.equal(calls.length, 1);
+  assert.match(body.messages[1].content, /<article>\nx{15000}\n<\/article>/);
 });
 
 test('local model: straight quotes are plain text, whatever the model writes around the list', async () => {
@@ -222,4 +222,99 @@ test('completeSentences: abbreviations, numbers and closing marks are not cuts',
   // Cut on what the next sentence was opening: the finished one before it stays
   assert.equal(completeSentences('Phrase un. Deux semaines. (**'), 'Phrase un. Deux semaines.');
   assert.equal(completeSentences('Phrase un. (Voir aussi la note.) Puis'), 'Phrase un. (Voir aussi la note.)');
+});
+
+// ── Long articles: notes on each part, then the summary from the notes ─────────
+
+const paragraphs = (n, size) => Array.from({ length: n }, (_, i) => `Paragraphe ${i}. ${'x'.repeat(size)}`);
+
+test('splitArticle: parts of similar sizes, cut at paragraph breaks, never over the limit', () => {
+  const text = paragraphs(30, 1900).join('\n\n');                      // ~57.5k characters
+  const { parts, cut } = splitArticle(text);
+  assert.equal(cut, false);
+  assert.equal(parts.length, 3);
+  assert.ok(parts.every((p) => p.length <= 20_000 && p.length > 17_000), parts.map((p) => p.length).join());
+  assert.ok(parts.every((p) => p.startsWith('Paragraphe ')));            // whole paragraphs
+  assert.equal(parts.join('\n\n'), text);                               // nothing lost, in order
+  // Short: one part, as it is
+  assert.deepEqual(splitArticle('Court.'), { parts: ['Court.'], cut: false });
+});
+
+test('splitArticle: a paragraph longer than a part is cut after a sentence; past 4 parts the end is dropped', () => {
+  const sentences = Array.from({ length: 400 }, (_, i) => `Phrase numéro ${i} assez longue pour compter.`).join(' ');   // one 18k paragraph
+  const { parts } = splitArticle(`${sentences} ${sentences}`, { maxChars: 20_000 });
+  assert.ok(parts.length === 2 && parts.every((p) => p.length <= 20_000));
+  assert.ok(parts.every((p) => p.endsWith('.')), 'cut after a sentence');
+  const huge = splitArticle(paragraphs(60, 1900).join('\n\n'));        // ~115k characters
+  assert.equal(huge.parts.length, 4);
+  assert.equal(huge.cut, true);
+  assert.ok(huge.parts.every((p) => p.length <= 20_000));
+});
+
+// An Ollama that answers part notes, then the summary, and records what it was asked
+const fakeMapReduce = () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push(body);
+    const user = body.messages[1].content;
+    const part = user.match(/^Partie (\d+) sur (\d+)$/m);
+    const content = part
+      ? `## Notes\n**Partie ${part[1]}** : elle annonce le fait n°${part[1]}. Un chiffre clé y est donné. Phrase coupée sans fin`
+      : md('Le résumé de tout l’article.', ['Fait 1', 'Fait 2', 'Fait 3']);
+    return { ok: true, status: 200, json: async () => answer(content) };
+  };
+  return { calls, fetchImpl };
+};
+
+test('a long article: notes on each part in order, then one summary from all the notes', async () => {
+  const { calls, fetchImpl } = fakeMapReduce();
+  const text = paragraphs(30, 1900).join('\n\n');
+  const out = await summarizeWithOllama({ title: 'Long', url: 'https://ex.com/long', text }, { baseUrl: 'http://o', fetchImpl });
+  assert.deepEqual(out, { summary: 'Le résumé de tout l’article.', keyPoints: ['Fait 1', 'Fait 2', 'Fait 3'], model: 'ministral-3:3b (local)' });
+  assert.equal(calls.length, 4);                                          // 3 parts + the summary
+  const [p1, p2, p3, final] = calls;
+  for (const [i, call] of [p1, p2, p3].entries()) {
+    assert.match(call.messages[0].content, /notes sur une partie d'un long article/);
+    assert.match(call.messages[1].content, new RegExp(`^Partie ${i + 1} sur 3$`, 'm'));
+    assert.ok(call.messages[1].content.length < 21_000);                   // fits one call
+    assert.ok(call.options.num_predict < final.options.num_predict);      // short notes
+  }
+  assert.ok(p3.messages[1].content.includes('Paragraphe 29.'));          // the end of the article is read
+  // The summary is asked in the usual format, from the cleaned notes, in order
+  assert.match(final.messages[0].content, /## Points clés/);
+  const notes = final.messages[1].content;
+  assert.match(notes, /voici des notes sur chacune de ses 3 parties, dans l'ordre/);
+  assert.ok(notes.indexOf('fait n°1') < notes.indexOf('fait n°2') && notes.indexOf('fait n°2') < notes.indexOf('fait n°3'));
+  assert.doesNotMatch(notes, /## Notes|\*\*|Phrase coupée/);              // no headings, bold or cut sentence
+  assert.doesNotMatch(notes, /La fin de l'article manque/);
+});
+
+test('a very long article: the summary is told its end is missing', async () => {
+  const { calls, fetchImpl } = fakeMapReduce();
+  await summarizeWithOllama({ title: 'T', url: 'u', text: paragraphs(60, 1900).join('\n\n') }, { baseUrl: 'http://o', fetchImpl });
+  assert.equal(calls.length, 5);                                          // 4 parts + the summary
+  assert.match(calls[4].messages[1].content, /La fin de l'article manque/);
+});
+
+test('a long article: each call is queued with the priority wanted at that moment', async () => {
+  const seen = [];
+  let wanted = 0;                                                         // background: a prefetch
+  const queue = (fn, { priority, key }) => {
+    seen.push([priority, key]);
+    if (seen.length === 1) wanted = 1;                                    // someone clicks during part 1
+    return fn();
+  };
+  await summarizeWithOllama({ title: 'T', url: 'u', text: paragraphs(30, 1900).join('\n\n') },
+    { baseUrl: 'http://o', fetchImpl: fakeMapReduce().fetchImpl, queue, priority: () => wanted, key: 'summary:abc' });
+  assert.deepEqual(seen, [[0, 'summary:abc'], [1, 'summary:abc'], [1, 'summary:abc'], [1, 'summary:abc']]);
+});
+
+test('a long article: a part that fails or gives nothing fails the summary (the note keeps its extract)', async () => {
+  const text = paragraphs(30, 1900).join('\n\n');
+  let n = 0;
+  const failing = async () => (++n === 2 ? { ok: false, status: 500, text: async () => 'boom' } : { ok: true, status: 200, json: async () => answer('Une note.') });
+  await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text }, { baseUrl: 'http://o', fetchImpl: failing }), /Ollama HTTP 500/);
+  const empty = async () => ({ ok: true, status: 200, json: async () => answer('## Notes') });
+  await assert.rejects(summarizeWithOllama({ title: 'T', url: 'u', text }, { baseUrl: 'http://o', fetchImpl: empty }), /empty notes for part 1\/3/);
 });

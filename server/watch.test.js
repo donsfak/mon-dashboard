@@ -170,7 +170,8 @@ test('summary priority: prefetch waits its turn, a click goes first and promotes
     // Reading the 3rd page is slow: a click arrives while it is being read
     readArticle: async (url) => { if (url.endsWith('9999999999999999')) await gate; return { summary: ['L'], images: [], text: 'T' }; },
     aiEnabled: () => true,
-    summarizeAi: async (input, { priority, key }) => { seen[input.title] = { priority, key }; return { summary: 'S', keyPoints: [], model: 'm' }; },
+    // The priority is read when the model is asked (a long article asks several times)
+    summarizeAi: async (input, { priority, key }) => { seen[input.title] = { priority: priority(), key }; return { summary: 'S', keyPoints: [], model: 'm' }; },
     promoteAi: (key) => { promoted.push(key); }
   });
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });

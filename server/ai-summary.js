@@ -13,6 +13,14 @@ const DEFAULT_LOCAL_MODEL = 'ministral-3:3b';
 // with the prompt and the answer. Longer pages are cut and the model is told so.
 const MAX_INPUT_CHARS = 100_000;
 const MAX_LOCAL_INPUT_CHARS = 20_000;
+// Longer articles on the local model are summed up in parts (see summarizeWithOllama): parts
+// of the size one call already takes, at most 4 — past ~80k characters the end is cut.
+// Measured on real articles (2026-12-18): ~35 s per part; a 58k-character digest took 3 min
+// in 4 parts of 15k, and its summary then covered the whole page instead of its first third.
+const LOCAL_PART_CHARS = MAX_LOCAL_INPUT_CHARS;
+const MAX_LOCAL_PARTS = 4;
+// A part's notes: a few sentences. Most of a call's time is the text it writes
+const PART_MAX_TOKENS = 350;
 
 const SYSTEM = `Tu résumes des articles de veille technologique pour des notes Obsidian personnelles.
 Écris en français, même si l'article est dans une autre langue. Garde les noms propres, noms de produits et termes techniques usuels tels quels.
@@ -48,6 +56,53 @@ const SCHEMA = {
   required: ['summary', 'keyPoints'],
   additionalProperties: false
 };
+
+// Notes on one part of a long article, from which the summary is then written (local model)
+const PART_SYSTEM = `Tu prends des notes sur une partie d'un long article de veille technologique, pour en écrire ensuite le résumé.
+Écris en français, même si l'article est dans une autre langue. Garde les noms propres, noms de produits et termes techniques tels quels.
+En 3 à 5 phrases, un seul paragraphe sans titre ni liste : ce que cette partie annonce ou explique, avec les faits, chiffres et noms importants. Pas d'introduction ni de conclusion.
+Ne t'appuie que sur le texte fourni. N'écris jamais de guillemets droits ("), utilise « ».
+Ignore les publicités, encarts promotionnels et invitations (webinaire, newsletter, démo).`;
+
+// Parts of at most maxChars, cut at paragraph breaks (else after a sentence, else anywhere),
+// of similar sizes; past maxParts, the rest is dropped and cut says so.
+export function splitArticle(text, { maxChars = LOCAL_PART_CHARS, maxParts = MAX_LOCAL_PARTS } = {}) {
+  const kept = text.slice(0, maxChars * maxParts);
+  const cut = kept.length < text.length;
+  const count = Math.ceil(kept.length / maxChars);
+  if (count <= 1) return { parts: [kept], cut };
+  const target = kept.length / count;
+  // Pieces no longer than a part: paragraphs, a too long one split after its sentences
+  const pieces = kept.split(/\n{2,}/).flatMap((para) => {
+    if (para.length <= maxChars) return [para];
+    const out = [];
+    let rest = para;
+    while (rest.length > maxChars) {
+      const window = rest.slice(0, maxChars);
+      const end = Math.max(window.lastIndexOf('. '), window.lastIndexOf('! '), window.lastIndexOf('? '));
+      const at = end > maxChars / 2 ? end + 1 : maxChars;
+      out.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    return [...out, rest];
+  });
+  // Each part ends where it comes closest to the target size; the last one takes the rest
+  const parts = [];
+  let current = '';
+  for (const piece of pieces) {
+    const joined = current ? `${current}\n\n${piece}` : piece;
+    const closer = Math.abs(joined.length - target) <= Math.abs(current.length - target);
+    if (current && (joined.length > maxChars || (!closer && parts.length < count - 1))) {
+      parts.push(current);
+      current = piece;
+    } else {
+      current = joined;
+    }
+  }
+  if (current) parts.push(current);
+  // Paragraphs rarely fill parts exactly: what is left past the last allowed part is cut
+  return parts.length > maxParts ? { parts: parts.slice(0, maxParts), cut: true } : { parts, cut };
+}
 
 const userMessage = ({ title, url, text }, maxChars) => {
   const body = text.length > maxChars ? `${text.slice(0, maxChars)}\n\n[Article tronqué ici]` : text;
@@ -257,12 +312,13 @@ export async function summarizeWithOllama(input, {
   model = process.env.OLLAMA_MODEL || DEFAULT_LOCAL_MODEL,
   fetchImpl = fetch,
   queue = onLocalModel,
-  // A summary someone asked for goes before the ones the page only prefetched
-  // (article opened or saved)
+  // A summary someone asked for goes before the ones the page only prefetched (article
+  // opened or saved). A function is read again before each call: a long article is several
+  // calls, and someone may ask for it while its first parts run as background work
   priority = PRIORITY.interactive,
   key                       // lets the route promote it if someone asks for it meanwhile
 } = {}) {
-  const data = await queue(async () => {
+  const ask = async ({ system, user, maxTokens }) => queue(async () => {
     // OLLAMA_URL comes from the server config (the compose service), never from a feed
     const r = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/chat`, {
       method: 'POST',
@@ -271,19 +327,38 @@ export async function summarizeWithOllama(input, {
         model,
         stream: false,
         think: false,            // reasoning models: answer directly, much faster on this GPU
-        options: { temperature: 0.2, num_predict: LOCAL_MAX_TOKENS },
-        messages: [
-          { role: 'system', content: `${SYSTEM}\n\n${LOCAL_FORMAT}` },
-          { role: 'user', content: userMessage(input, MAX_LOCAL_INPUT_CHARS) }
-        ]
+        options: { temperature: 0.2, num_predict: maxTokens },
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }]
       }),
-      // On the 4 GB card: ~20-30 s per summary, plus ~1 min the first time the model loads.
+      // On the 4 GB card: ~20-40 s per call, plus ~1 min the first time the model loads.
       // Created inside the queued call: time spent waiting in the queue doesn't count
       signal: AbortSignal.timeout(120_000)
     });
     if (!r.ok) throw new Error(`Ollama HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
     return r.json();
-  }, { priority, key });
+  }, { priority: typeof priority === 'function' ? priority() : priority, key });
+
+  let user;
+  if (input.text.length <= MAX_LOCAL_INPUT_CHARS) {
+    user = userMessage(input, MAX_LOCAL_INPUT_CHARS);
+  } else {
+    // Too long for one call: notes on each part, in order, then the summary from the notes
+    const { parts, cut } = splitArticle(input.text);
+    const notes = [];
+    for (const [i, part] of parts.entries()) {
+      const data = await ask({
+        system: PART_SYSTEM,
+        user: `Titre : ${input.title}\nPartie ${i + 1} sur ${parts.length}\n\n<partie>\n${part}\n</partie>`,
+        maxTokens: PART_MAX_TOKENS
+      });
+      // Plain sentences: headings and bold the model may still write are dropped
+      const note = completeSentences((data.message?.content ?? '').replace(/^[ \t]*#{1,6}[^\n]*$/gm, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim());
+      if (!note) throw new Error(`empty notes for part ${i + 1}/${parts.length}`);
+      notes.push(`Partie ${i + 1} sur ${parts.length} :\n${note}`);
+    }
+    user = `Titre : ${input.title}\nURL : ${input.url}\n\nL'article est long : voici des notes sur chacune de ses ${parts.length} parties, dans l'ordre. Écris le résumé de l'article entier à partir d'elles.${cut ? ' La fin de l\'article manque.' : ''}\n\n<notes>\n${notes.join('\n\n')}\n</notes>`;
+  }
+  const data = await ask({ system: `${SYSTEM}\n\n${LOCAL_FORMAT}`, user, maxTokens: LOCAL_MAX_TOKENS });
   const { summary, keyPoints } = parseMarkdownAnswer(data.message?.content ?? '', { cutOff: data.done_reason === 'length' });
   const complete = completeSentences(summary);
   if (!complete) throw new Error('empty summary');
