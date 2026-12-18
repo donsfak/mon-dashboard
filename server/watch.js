@@ -381,7 +381,9 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     const { text, ...article } = await readPage(item);
     if (!aiEnabled()) return { result: article, complete: true };
     try {
-      const options = { priority: summaryPriority.get(item.id) ?? PRIORITY.background, key: summaryKey(item.id) };
+      // Read before each call to the model: a long article is several calls, and someone may
+      // ask for it (interactive) while its first parts run as a prefetch (background)
+      const options = { priority: () => summaryPriority.get(item.id) ?? PRIORITY.background, key: summaryKey(item.id) };
       return { result: { ...article, ai: await summarizeAi({ title: item.title, url: item.url, text }, options) }, complete: true };
     } catch (err) {
       console.warn(`⚠️  Veille: résumé IA de ${item.url} — ${err.message}`);
@@ -402,8 +404,9 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
 
   // ?prefetch=1: the page only reads ahead (article opened or saved), nobody is waiting yet
   app.get('/api/watch/summary/:id', async (req, res) => {
-    // Reading the page (10 s) then the model (local: up to 120 s; Claude: 20 s, one retry) exceeds the default 30 s
-    res.setTimeout(150_000);
+    // Reading the page (10 s) then the model exceeds the default 30 s: local, ~30 s per call and
+    // a long article is up to 5 calls (4 parts and the summary); Claude, 20 s and one retry
+    res.setTimeout(300_000);
     const item = await findItem(req, res);
     if (!item) return;
     if (req.query.prefetch !== '1') {
