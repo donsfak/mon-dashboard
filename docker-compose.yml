@@ -226,7 +226,7 @@ services:
   # Runs on the NVIDIA GPU. No published port: only the dashboard reaches it,
   # over the mediahub network (which also lets it download models).
   ollama:
-    image: ollama/ollama:0.40.22
+    image: ollama/ollama:0.40.24
     container_name: mediahub-ollama
     restart: unless-stopped
     environment:
