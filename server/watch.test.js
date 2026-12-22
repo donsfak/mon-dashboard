@@ -239,3 +239,59 @@ test('items naming an installed program are tagged; without Docker the Veille st
     server.close();
   }
 });
+
+// ── "Envoyer vers Obsidian" written by the server ─────────────────────────────
+const startVault = async (vaultDir) => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'watch-'));
+  const item = { id: 'bbbbbbbbbbbbbbbb', title: 'Un article: très / important?', url: 'https://example.com/a' };
+  await writeFile(path.join(dataDir, 'watch-state.json'), JSON.stringify({ read: {}, saved: [item] }));
+  const app = express();
+  app.use(express.json());
+  watchRoutes(app, { dataDir, vaultDir });
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const send = (body) => fetch(`http://127.0.0.1:${server.address().port}/api/watch/obsidian`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  return { server, send, item };
+};
+
+test('the server writes the note into the section folder, never overwriting', async () => {
+  const vault = await mkdtemp(path.join(os.tmpdir(), 'vault-'));
+  const { server, send, item } = await startVault(vault);
+  try {
+    const first = await send({ id: item.id, section: 'Data & IA', content: '# Note' });
+    assert.equal(first.status, 200);
+    const { file } = await first.json();
+    const date = new Date().toISOString().slice(0, 10);
+    assert.equal(file, `Data & IA/${date} Un article très important.md`);
+    assert.equal(await readFile(path.join(vault, file), 'utf8'), '# Note');
+    const second = await (await send({ id: item.id, section: 'Data & IA', content: '# Autre' })).json();
+    assert.equal(second.file, `Data & IA/${date} Un article très important 1.md`);
+    assert.equal(await readFile(path.join(vault, file), 'utf8'), '# Note');
+    assert.equal((await readdir(path.join(vault, 'Data & IA'))).length, 2);
+  } finally {
+    server.close();
+  }
+});
+
+test('unknown sections, items or empty notes are refused', async () => {
+  const vault = await mkdtemp(path.join(os.tmpdir(), 'vault-'));
+  const { server, send, item } = await startVault(vault);
+  try {
+    assert.equal((await send({ id: item.id, section: '../../etc', content: 'x' })).status, 400);
+    assert.equal((await send({ id: item.id, section: 'Data & IA', content: '' })).status, 400);
+    assert.equal((await send({ id: 'cccccccccccccccc', section: 'Data & IA', content: 'x' })).status, 404);
+    assert.deepEqual(await readdir(vault), []);
+  } finally {
+    server.close();
+  }
+});
+
+test('without a mounted vault the page falls back to the obsidian:// link', async () => {
+  const { server, send, item } = await startVault(null);
+  try {
+    assert.equal((await send({ id: item.id, section: 'Data & IA', content: '# Note' })).status, 503);
+  } finally {
+    server.close();
+  }
+});

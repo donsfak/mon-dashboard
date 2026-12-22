@@ -73,10 +73,9 @@ const summaryBody = (item: WatchItem, extract: WatchSummary | null) => {
 // Properties follow the vault's conventions (see "Films MOC"): every note is tagged #veille
 // plus #veille/<theme>, and links to the Veille MOC, which lists them all.
 const yaml = (v: string) => JSON.stringify(v);   // a JSON string is a valid YAML scalar
-const obsidianHref = (item: WatchItem, section: string, extract: WatchSummary | null) => {
+const obsidianNote = (item: WatchItem, extract: WatchSummary | null) => {
   const date = new Date().toISOString().slice(0, 10);
-  const safe = item.title.replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-  const content = [
+  return [
     '---',
     'type: veille',
     'tags:',
@@ -96,8 +95,18 @@ const obsidianHref = (item: WatchItem, section: string, extract: WatchSummary | 
     '## Notes',
     ''
   ].filter((l) => l !== null).join('\n');
-  const q = new URLSearchParams({ vault: OBSIDIAN_VAULT, file: `${OBSIDIAN_FOLDER}/${section}/${date} ${safe}`, content });
+};
+// Same file name as the server's (noteFileTitle in server/watch.js)
+const obsidianHref = (item: WatchItem, section: string, extract: WatchSummary | null) => {
+  const date = new Date().toISOString().slice(0, 10);
+  const safe = item.title.replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const q = new URLSearchParams({ vault: OBSIDIAN_VAULT, file: `${OBSIDIAN_FOLDER}/${section}/${date} ${safe}`, content: obsidianNote(item, extract) });
   return `obsidian://new?${q.toString().replace(/\+/g, '%20')}`;
+};
+// Opens a note the server already wrote (file: "<section>/<name>.md")
+const obsidianOpenHref = (file: string) => {
+  const q = new URLSearchParams({ vault: OBSIDIAN_VAULT, file: `${OBSIDIAN_FOLDER}/${file.replace(/\.md$/, '')}` });
+  return `obsidian://open?${q.toString().replace(/\+/g, '%20')}`;
 };
 
 // Fetches /api/watch/summary/<id> once per item and keeps it for the session — unless it
@@ -354,12 +363,30 @@ export function WatchSection() {
   const loadSummary = (id: string, options?: { prefetch?: boolean }) => summaries.load(id, options);
   const [obsidianState, setObsidianState] = useState<Record<string, ObsidianState>>({});
   const setObsidian = (id: string, state: ObsidianState) => setObsidianState((s) => ({ ...s, [id]: state }));
-  const hrefFor = (item: WatchItem) => obsidianHref(item, sectionOf(item), summaries.result(item.id));
+
+  // The server writes the note into the vault when it's mounted — that also works inside
+  // Obsidian's Web viewer, which ignores obsidian:// links — then the app opens it (after a
+  // short wait, so Obsidian has seen the new file). Otherwise the obsidian://new link creates it.
+  const deliver = async (item: WatchItem) => {
+    const section = sectionOf(item);
+    const extract = summaries.result(item.id);
+    try {
+      const res = await post('/watch/obsidian', 'POST', { id: item.id, section, content: obsidianNote(item, extract) });
+      if (res.ok) {
+        const { file } = await res.json() as { file: string };
+        setTimeout(() => openInApp(obsidianOpenHref(file)), 600);
+        return;
+      }
+    } catch {
+      // Server unreachable: the link below still creates the note from a browser
+    }
+    openInApp(obsidianHref(item, section, extract));
+  };
 
   const sendToObsidian = async (item: WatchItem) => {
     if (summaries.has(item.id)) {
       setObsidian(item.id, 'idle');
-      openInApp(hrefFor(item));
+      await deliver(item);
       return;
     }
     setObsidian(item.id, 'loading');
@@ -367,7 +394,7 @@ export function WatchSection() {
     // Browsers only open an app (obsidian://) shortly after a click: past that, a second click sends it
     if (inTime) {
       setObsidian(item.id, 'idle');
-      openInApp(hrefFor(item));
+      await deliver(item);
     } else {
       setObsidian(item.id, 'ready');
     }
