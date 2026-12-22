@@ -7,7 +7,7 @@
 
 import crypto from 'crypto';
 import path from 'path';
-import { readFile, writeFile, rename } from 'fs/promises';
+import { readFile, writeFile, rename, mkdir } from 'fs/promises';
 import { XMLParser } from 'fast-xml-parser';
 import { THEMES, FEEDS, THEME_KEYWORDS } from './watch-config.js';
 import { readArticle as defaultReadArticle } from './article.js';
@@ -58,6 +58,11 @@ const get = async (url, headers = {}) => {
 const getJson = async (url, headers) => (await get(url, headers)).json();
 
 // Links shown on the page and fetched for summaries: web pages only (no javascript:, data:…)
+// "Envoyer vers Obsidian": same file name as the page's obsidian:// link (src/components/widgets/WatchSection.tsx)
+const GENERAL_SECTION = 'À la une';
+const NOTE_MAX_CHARS = 200_000;
+export const noteFileTitle = (title) => String(title || 'Sans titre').replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Sans titre';
+
 export const isWebUrl = (url) => /^https?:\/\/[^\s]/i.test(String(url || ''));
 
 // RSS 2.0, Atom and RDF → { title, url, date, summary }
@@ -172,7 +177,7 @@ const SOURCES = [hackerNews, githubTrending, hfPapers, ...FEEDS.map(feedSource)]
 
 // matchSoftware: () => Promise<(text) => names>, the installed programs a text names ("Me concerne").
 // sources: the feeds (tests pass their own, so nothing fetches the network)
-export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled, promoteAi = promoteSummary, matchSoftware = async () => () => [], sources = SOURCES }) {
+export function watchRoutes(app, { dataDir, vaultDir = null, readArticle = defaultReadArticle, summarizeAi = summarizeArticle, aiEnabled = aiSummaryEnabled, promoteAi = promoteSummary, matchSoftware = async () => () => [], sources = SOURCES }) {
   const stateFile = path.join(dataDir, 'watch-state.json');
   const cache = new Map();                  // source id → { items, ok, fetchedAt, triedAt, error }
   // read: id → timestamp
@@ -447,5 +452,40 @@ export function watchRoutes(app, { dataDir, readArticle = defaultReadArticle, su
     store.saved = store.saved.filter((i) => i.id !== req.params.id);
     await persist();
     res.json({ ok: true });
+  });
+
+  // "Envoyer vers Obsidian" written by the server into the vault's 60-Veille folder (mounted at
+  // vaultDir): works where the obsidian:// link doesn't, e.g. inside Obsidian's own Web viewer.
+  // Folder and file name come from the server (a known section, the item's own title); only the
+  // Markdown body comes from the page, which built it from the summary.
+  const NOTE_SECTIONS = new Set([...THEMES.map((t) => t.label), GENERAL_SECTION]);
+  app.post('/api/watch/obsidian', async (req, res) => {
+    if (!vaultDir) return res.status(503).json({ error: 'Vault not mounted' });
+    const { id, section, content } = req.body ?? {};
+    if (!ID.test(String(id)) || !NOTE_SECTIONS.has(section) || typeof content !== 'string' || !content || content.length > NOTE_MAX_CHARS) {
+      return res.status(400).json({ error: 'Invalid note' });
+    }
+    await loaded;
+    const item = snapshot().find((i) => i.id === id) ?? store.saved.find((i) => i.id === id);
+    if (!item) return res.status(404).json({ error: 'Unknown item' });
+    const base = `${new Date().toISOString().slice(0, 10)} ${noteFileTitle(item.title)}`;
+    const dir = path.join(vaultDir, section);
+    try {
+      await mkdir(dir, { recursive: true });
+      // Never overwrite: like Obsidian, a name already taken gets " 1", " 2"…
+      for (let n = 0; n < 50; n++) {
+        const name = `${base}${n ? ` ${n}` : ''}.md`;
+        try {
+          await writeFile(path.join(dir, name), content, { flag: 'wx' });
+          return res.json({ ok: true, file: `${section}/${name}` });
+        } catch (error) {
+          if (error.code !== 'EEXIST') throw error;
+        }
+      }
+      res.status(409).json({ error: 'Too many notes with this name' });
+    } catch (error) {
+      console.error('Obsidian note error:', error.message);
+      res.status(500).json({ error: 'Note not written' });
+    }
   });
 }

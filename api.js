@@ -162,7 +162,9 @@ app.use('/api/', rateLimit({
 // The speedtest CLI alone may take up to 90 s (its own execFile timeout)
 app.use(requestTimeout(30000, { '/api/network/orange-speed-test': 120000 }));
 
-app.use(express.json({ limit: '10kb' })); // Limit body size
+// Limit body size — except an Obsidian note (summary, key points, image links), parsed first
+app.use('/api/watch/obsidian', express.json({ limit: '256kb' }));
+app.use(express.json({ limit: '10kb' }));
 
 // ── Authentication: same-origin writes, login routes, then lock the rest of /api ─
 app.use(sameOriginOnly);
@@ -1313,7 +1315,7 @@ const stackSecurity = createStackSecurity({
   }
 });
 // News items naming one of these programs are tagged, and listed under "Me concerne"
-watchRoutes(app, { dataDir: DATA_DIR, matchSoftware: () => stackSecurity.matcher() });
+watchRoutes(app, { dataDir: DATA_DIR, vaultDir: process.env.OBSIDIAN_VEILLE_DIR || null, matchSoftware: () => stackSecurity.matcher() });
 
 app.get('/api/watch/stack', async (req, res) => {
   try {

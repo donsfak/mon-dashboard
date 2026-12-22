@@ -152,6 +152,9 @@ services:
       BACKUP_DIR: ${BACKUP_DIR-/app/backups}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
 
+      # "Envoyer vers Obsidian" written by the server (mounted above). Empty: obsidian:// link only
+      OBSIDIAN_VEILLE_DIR: ${OBSIDIAN_VEILLE_DIR-/app/vault-veille}
+
       # Weather (OpenWeatherMap)
       OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
       WEATHER_CITY: ${WEATHER_CITY:-}
@@ -183,6 +186,8 @@ services:
       - dashboard-data:/app/data
       # Daily copies of /app/data (server/backup.js), on the host disk
       - ${BACKUP_HOST_DIR:-/mnt/Data/backups/mediahub-dashboard}:/app/backups
+      # "Envoyer vers Obsidian": the vault's 60-Veille folder only (server/watch.js writes notes there)
+      - ${OBSIDIAN_VEILLE_HOST_DIR:-/mnt/Data/data/My-Brain/60-Veille}:/app/vault-veille
     
     # Resource limits (adjust based on your system)
     deploy:
