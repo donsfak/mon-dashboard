@@ -23,7 +23,8 @@ const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 // readline prompt that doesn't echo what is typed
 const askHidden = (prompt) => new Promise((resolve) => {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-  rl._writeToOutput = (s) => { if (s.includes(prompt)) rl.output.write(s); };
+  // On backspace or resize, readline redraws prompt + input in one string: write the prompt alone
+  rl._writeToOutput = (s) => { if (s.includes(prompt)) rl.output.write(prompt); };
   rl.question(prompt, (answer) => {
     rl.close();
     process.stdout.write('\n');
