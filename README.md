@@ -284,6 +284,8 @@ Docker publishes container ports *past* ufw, so every device on the LAN can reac
 
 Tailscale, the host itself, container-to-container traffic and containers' outgoing connections are not affected. New containers are covered automatically.
 
+**IPv6** is filtered as well, in the `INPUT` chain: Docker's proxy accepts IPv6 connections on the host itself, where they never reach `DOCKER-USER`. No container port is open over IPv6 — LAN devices use the IPv4 address — only the host's own services: SSH (22), DHCPv6 (546), mDNS (5353) and Tailscale (41641). Any other program of the host that must be reached from the LAN over IPv6 has to be added to `ALLOW_PORTS6`.
+
 ```bash
 sudo install -m 755 host/lan-firewall.sh /usr/local/sbin/mediahub-lan-firewall
 sudo install -m 644 host/mediahub-lan-firewall.service /etc/systemd/system/
@@ -292,7 +294,8 @@ sudo systemctl enable --now mediahub-lan-firewall
 ```
 
 - Status: `sudo mediahub-lan-firewall status` · dropped attempts: `journalctl -k | grep mediahub-lan`
-- Change the allowlist or interfaces in `/etc/default/mediahub-lan-firewall` (`ALLOW_PORTS="8096 5055 6881"`, `LAN_IFACES="eno1 wlp4s0"`), then `sudo systemctl restart mediahub-lan-firewall`
+- Change the allowlist or interfaces in `/etc/default/mediahub-lan-firewall` (`ALLOW_PORTS="8096 5055 6881"`, `ALLOW_PORTS6="22 546 5353 41641"`, `LAN_IFACES="eno1 wlp4s0"`), then `sudo systemctl restart mediahub-lan-firewall`
+- After a change to `host/lan-firewall.sh`: run the first `install` line again, then `sudo systemctl restart mediahub-lan-firewall`
 - Disable: `sudo systemctl disable --now mediahub-lan-firewall`
 
 ---
