@@ -36,7 +36,7 @@ Everything shown is live data — when a service is unreachable or not configure
 | Écoutes récentes | Recently played tracks |
 
 ### Services
-Jellyfin · Jellyseerr · Radarr · Sonarr · Prowlarr · RDT Client · qBittorrent — health derived from the live Docker state, real update checks (Arr stack + Jellyfin), live qBittorrent transfer stats.
+Jellyfin · Jellyseerr · Radarr · Sonarr · Prowlarr · qBittorrent — health derived from the live Docker state, real update checks (Arr stack + Jellyfin), live qBittorrent transfer stats.
 
 ### Veille
 Personal tech watch across 8 themes — Data & IA, DevOps & auto-hébergement, Cloud, Web & JavaScript, Mobile, Sécurité, Blockchain & crypto, Cryptographie.
