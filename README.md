@@ -73,7 +73,7 @@ The security advisories that touch the software running on this server. The serv
 GitHub allows 60 unauthenticated requests an hour: enough for the 18 projects twice a day, but setting `GITHUB_TOKEN` (a fine-grained token with no permissions) raises it to 5,000. When GitHub doesn't answer, the advisories known before are kept, and the tab says advisories are unavailable rather than "no flaw".
 
 ### Alerts on the phone
-Every minute the server checks its own API — the data the page shows — and pushes an alert to the phone through **ntfy** (the `ntfy` service, self-hosted): a stopped container, an unreachable service or a refused key (Jellyfin, Jellyseerr, qBittorrent, Gmail, Tailscale, Real-Debrid), a disk over 90 %, an update available. An alert is sent after 2 checks in a row, its end ("Rétabli : …") after 2 checks without it — an alert whose source doesn't answer is held, never reported as ended; alerts already sent are kept in `data/alerts-state.json`, so a redeploy doesn't send them again (`server/alerts.js`).
+Every minute the server checks its own API — the data the page shows — and pushes an alert to the phone through **ntfy** (the `ntfy` service, self-hosted): a stopped container, an unreachable service or a refused key (Jellyfin, Jellyseerr, qBittorrent, Gmail, Tailscale, Real-Debrid), a disk over 90 %, memory nearly full (memory ≥ 80 % and swap ≥ 90 %), an update available. An alert is sent after 2 checks in a row, its end ("Rétabli : …") after 2 checks without it (5 for memory) — an alert whose source doesn't answer is held, never reported as ended; alerts already sent are kept in `data/alerts-state.json`, so a redeploy doesn't send them again (`server/alerts.js`).
 
 On the phone: install the ntfy app, add the server `http://<tailscale-ip>:8095` and subscribe to the topic `mediahub` (Tailscale on). The port is blocked from the LAN by the LAN firewall. On iOS, ntfy.sh relays the wake-up (a message id, never its text). `NTFY_URL=` (empty) turns alerts off.
 
@@ -224,7 +224,7 @@ All routes except `/api/health` and `/api/auth/*` require a valid session cookie
 | `GET /api/services/updates` | Update check — Sonarr/Radarr/Prowlarr/Jellyfin | 5 min |
 | `GET /api/network/orange-ping` | Latency to Google DNS + Cloudflare DNS | 30 s |
 | `POST /api/network/orange-speed-test` | Official Ookla speedtest (on demand, 1 per 2 min) | — |
-| `GET /api/system/resources` | CPU, RAM, disks, OS, uptime | 8 s |
+| `GET /api/system/resources` | CPU, RAM, swap, disks, OS, uptime | 8 s |
 | `GET /api/system/status` | Docker · Tailscale · Real-Debrid live checks | 30 s |
 | `GET /api/gmail/inboxes` | Unread counts via Gmail OAuth | 2 min |
 | `GET /api/qbittorrent/stats` | Active torrents, DL/UL speed | 10 s |

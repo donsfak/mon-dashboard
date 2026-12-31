@@ -44,6 +44,39 @@ test('evaluate: the page\'s rules, one alert per problem', () => {
   assert.equal(byId['update-jellyfin'].level, 'info');
 });
 
+// Measured during a real slowdown: 82 % of memory, 96 % of swap
+const lowMemory = () => {
+  const snap = healthy();
+  snap.resources.data.ram = { percent: 82, usedGb: 12.3, totalGb: 15 };
+  snap.resources.data.swap = { percent: 96, usedGb: 7.3, totalGb: 7.6 };
+  return snap;
+};
+
+test('evaluate: low memory needs both memory and swap nearly full', () => {
+  assert.deepEqual(evaluate(lowMemory()), [{ id: 'memory', level: 'warn', title: 'Mémoire du serveur presque pleine',
+    detail: 'Mémoire à 82 %, swap à 96 % : ferme les programmes inutiles, les résumés IA peuvent échouer.' }]);
+  const swapOnly = lowMemory();
+  swapOnly.resources.data.ram.percent = 62;            // old pages left in swap: nothing is slow
+  assert.deepEqual(evaluate(swapOnly), []);
+  const ramOnly = lowMemory();
+  ramOnly.resources.data.swap.percent = 40;
+  assert.deepEqual(evaluate(ramOnly), []);
+  const noSwap = lowMemory();
+  noSwap.resources.data.swap = null;
+  assert.deepEqual(evaluate(noSwap), []);
+});
+
+test('tracker: low memory is sent, and ended, after 5 checks in a row (a peak is ignored)', () => {
+  const t = createTracker();
+  const low = evaluate(lowMemory());
+  for (let i = 0; i < 4; i++) assert.deepEqual(t.update(low).raised, []);
+  t.update([]);                                         // a 4-minute peak: starts over
+  for (let i = 0; i < 4; i++) assert.deepEqual(t.update(low).raised, []);
+  assert.deepEqual(t.update(low).raised.map((a) => a.id), ['memory']);
+  for (let i = 0; i < 4; i++) assert.deepEqual(t.update([]).resolved, []);
+  assert.deepEqual(t.update([]).resolved.map((a) => a.id), ['memory']);
+});
+
 test('evaluate: no answer at all (status 0) is not "down", the next check decides', () => {
   const snap = healthy();
   snap.jellyfin = { status: 0, data: null };
@@ -178,6 +211,7 @@ test('heldBy: which alerts wait for their source', () => {
   snap.jellyfin = { status: 0, data: null };
   const held = heldBy(snap);
   assert.equal(held('disk-/mnt/Data'), true);
+  assert.equal(held('memory'), true);
   assert.equal(held('source-jellyfin'), true);       // no answer at all
   assert.equal(held('container-sonarr'), false);     // Docker answered
   assert.equal(held('backup'), false);
