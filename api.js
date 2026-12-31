@@ -20,6 +20,7 @@ import { startDailyBackup } from './server/backup.js';
 import { createInboxHealth } from './server/inbox-health.js';
 import { createStackSecurity } from './server/stack-security.js';
 import { requestTimeout } from './server/timeout.js';
+import { parseSwap } from './server/memory.js';
 
 const app = express();
 // execFile never goes through a shell, so values from config can't inject commands
@@ -1041,6 +1042,11 @@ app.get('/api/system/resources', async (req, res) => {
       totalGb: +(totalMem / 1073741824).toFixed(1)
     };
 
+    const swap = await readFile('/proc/meminfo', 'utf8').then(parseSwap).catch((err) => {
+      console.warn(`⚠️  Swap illisible — ${err.message}`);
+      return null;
+    });
+
     const cpu = await getCpuUsage();
 
     // Support multiple disk paths via DISK_PATHS=/host_root,/mnt/Data
@@ -1087,7 +1093,7 @@ app.get('/api/system/resources', async (req, res) => {
       uptime = d > 0 ? `${d}j ${h}h ${m}m` : h > 0 ? `${h}h ${m}m` : `${m}m`;
     } catch (_) { /* uptime stays null */ }
 
-    const data = { cpu, ram, disks, os: hostOS, uptime };
+    const data = { cpu, ram, swap, disks, os: hostOS, uptime };
     setCacheData('systemResources', data);
     res.json(data);
   } catch (error) {

@@ -1,10 +1,12 @@
 // Alerts pushed to the phone (ntfy). The server checks its own API every minute — the same data
 // the page shows — and applies the page's rules (src/data/derive.ts, buildAlerts): stopped
-// containers, unreachable services or refused keys, full disks, available updates.
+// containers, unreachable services or refused keys, full disks, available updates — plus
+// problems only told on the phone (late backup, published flaws, low memory).
 //
 // An alert is sent once it shows in 2 checks in a row, and its end once it has been gone for 2
-// checks: a slow answer or a restart that lasts seconds doesn't buzz the phone. Alerts already
-// sent are kept on disk, so a redeploy doesn't send them again.
+// checks: a slow answer or a restart that lasts seconds doesn't buzz the phone (low memory: 5
+// checks, it comes and goes with the programs in use). Alerts already sent are kept on disk, so
+// a redeploy doesn't send them again.
 //
 // When the Internet connection itself is down (DNS or link: frequent on this Wi-Fi), the
 // alerts of online services (Gmail, Real-Debrid, Tailscale) are held — neither sent nor ended —
@@ -16,7 +18,13 @@ import { readFile, writeFile, rename } from 'fs/promises';
 import { compareVersions, parseVersion } from './stack-security.js';
 
 const CONFIRM_CHECKS = 2;
+const MEMORY_CONFIRM_CHECKS = 5;
+const confirmChecks = (id) => (id === 'memory' ? MEMORY_CONFIRM_CHECKS : CONFIRM_CHECKS);
 const DISK_FULL_PERCENT = 90;
+// Both at once: a full swap alone may only hold old, unused pages while nothing is slow.
+// Measured shortly after an AI summary timed out: memory at 82 %, swap at 91 to 96 %
+const MEMORY_LOW_PERCENT = 80;
+const SWAP_LOW_PERCENT = 90;
 // Backups run daily: none for longer than this means they fail (or never ran since the start)
 const BACKUP_LATE_MS = 26 * 60 * 60 * 1000;
 
@@ -83,6 +91,12 @@ export function evaluate(snap, now = Date.now()) {
     }
   }
 
+  const { ram, swap } = snap.resources?.data ?? {};
+  if (ram?.percent >= MEMORY_LOW_PERCENT && swap?.percent >= SWAP_LOW_PERCENT) {
+    add('memory', 'warn', 'Mémoire du serveur presque pleine',
+      `Mémoire à ${ram.percent} %, swap à ${swap.percent} % : ferme les programmes inutiles, les résumés IA peuvent échouer.`);
+  }
+
   const backup = snap.backup;
   if (backup && now - (backup.lastSuccessAt ?? backup.startedAt) > BACKUP_LATE_MS) {
     add('backup', 'error', 'Sauvegarde de la Veille en échec',
@@ -112,7 +126,7 @@ export function heldBy(snap) {
   const failedRepos = new Set((snap.stack?.data?.software ?? []).filter((s) => s.status === 'error').map((s) => s.repo));
   return (id) => {
     if (id.startsWith('container-')) return down('docker');
-    if (id.startsWith('disk-')) return down('resources');
+    if (id.startsWith('disk-') || id === 'memory') return down('resources');
     if (id.startsWith('gmail-')) return down('gmail');
     if (id.startsWith('service-')) return down('status');
     if (id.startsWith('update-')) return down('updates');
@@ -137,7 +151,7 @@ export function createTracker(notified = new Map()) {
       for (const a of alerts) {
         seen.set(a.id, (seen.get(a.id) ?? 0) + 1);
         missing.delete(a.id);
-        if (!notified.has(a.id) && seen.get(a.id) >= CONFIRM_CHECKS) {
+        if (!notified.has(a.id) && seen.get(a.id) >= confirmChecks(a.id)) {
           notified.set(a.id, a);
           raised.push(a);
         }
@@ -146,7 +160,7 @@ export function createTracker(notified = new Map()) {
       for (const [id, a] of [...notified]) {
         if (present.has(id) || isHeld(id)) continue;
         missing.set(id, (missing.get(id) ?? 0) + 1);
-        if (missing.get(id) >= CONFIRM_CHECKS) {
+        if (missing.get(id) >= confirmChecks(id)) {
           notified.delete(id);
           missing.delete(id);
           if (a.level !== 'info') resolved.push(a);
